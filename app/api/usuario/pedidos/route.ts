@@ -2,36 +2,25 @@ import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { verificarToken } from "@/lib/auth";
 
-export async function GET(req: Request) {
+/** GET /api/usuario/pedidos — Historial del cliente (sin notas internas del admin). */
+export async function GET() {
     try {
-        const tokenPayload = await verificarToken();
-
-        if (!tokenPayload) {
+        const usuario = await verificarToken();
+        if (!usuario) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 });
         }
 
-        const userId = tokenPayload.id;
-
         const pedidos = await db.pedidos.findMany({
-            where: {
-                usuario_id: userId
-            },
+            where: { usuario_id: usuario.id },
+            omit: { notas_admin: true, idempotency_key: true },
             include: {
-                detalles_pedido: {
-                    include: {
-                        productos: {
-                            select: { nombre: true }
-                        }
-                    }
-                }
+                detalles_pedido: { include: { productos: { select: { nombre: true } } } },
             },
-            orderBy: {
-                fecha_pedido: 'desc'
-            }
+            orderBy: { fecha_pedido: "desc" },
+            take: 200,
         });
 
         return NextResponse.json(pedidos);
-
     } catch (error) {
         console.error("ERROR_HISTORIAL:", error);
         return NextResponse.json({ error: "Error al obtener historial" }, { status: 500 });

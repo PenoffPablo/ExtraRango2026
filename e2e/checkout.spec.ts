@@ -44,8 +44,8 @@ test.describe('Checkout Flow', () => {
     await expect(page.getByText('Ojo Izquierdo (OI)')).not.toBeVisible();
 
     const modal = page.locator('.fixed.inset-0');
-    await modal.locator('input[type="number"]').nth(0).fill('0'); // Esfera
-    await modal.locator('input[type="number"]').nth(1).fill('0'); // Cilindro
+    await modal.locator('[data-receta-index="0"]').fill('0'); // Esfera
+    await modal.locator('[data-receta-index="1"]').fill('0'); // Cilindro (0: el eje no es obligatorio)
 
     if (await page.locator('input[placeholder="Ej: +2.00"]').isVisible()) {
       await page.locator('input[placeholder="Ej: +2.00"]').first().fill('2.00');

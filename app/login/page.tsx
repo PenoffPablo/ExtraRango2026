@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { LogIn } from "lucide-react";
+import { guardarUsuarioLocal } from "@/lib/carrito";
 
 export default function LoginPage() {
     const router = useRouter();
@@ -19,7 +19,7 @@ export default function LoginPage() {
             })
             .then(data => {
                 if (data.authenticated && data.user) {
-                    localStorage.setItem("usuario_extrarango", JSON.stringify(data.user));
+                    guardarUsuarioLocal(data.user);
                     if (data.user.rol === "ADMIN") {
                         router.replace("/admin/pedidos");
                     } else {
@@ -29,7 +29,7 @@ export default function LoginPage() {
             })
             .catch(() => {
                 // Si la cookie expiró o es inválida, purgamos el localStorage para evitar bucles infinitos
-                localStorage.removeItem("usuario_extrarango");
+                guardarUsuarioLocal(null);
             });
     }, [router]);
 
@@ -53,8 +53,7 @@ export default function LoginPage() {
                 return;
             }
 
-            localStorage.setItem("usuario_extrarango", JSON.stringify(data));
-            window.dispatchEvent(new Event("userLogin"));
+            guardarUsuarioLocal(data);
 
             if (data.rol === "ADMIN") {
                 router.push("/admin/pedidos");
@@ -62,7 +61,7 @@ export default function LoginPage() {
                 router.push("/");
             }
 
-        } catch (err) {
+        } catch {
             setError("Error de conexión");
             setLoading(false);
         }

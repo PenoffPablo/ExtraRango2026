@@ -1,6 +1,6 @@
 # Auditoría Técnica de Rangos - ExtraRango
 
-Este documento detalla los rangos de esfera y límites de suma (Potencia Meridional) configurados para los 102 productos del catálogo.
+Este documento detalla los rangos de esfera y límites de suma (Potencia Meridional) de una **muestra de 20 productos** del catálogo (no del catálogo completo).
 
 | Producto | Esfera Desde | Esfera Hasta | Cilindro Hasta | Suma Máx (+) | Suma Máx (-) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -25,12 +25,23 @@ Este documento detalla los rangos de esfera y límites de suma (Potencia Meridio
 | Multifocal ViXion DigiLIFE 1.50 | -12.00 | +8.00 | 6.00 | +8.00 | -12.00 |
 | Multifocal ViXion ID 1.50 | -7.00 | +6.00 | 6.00 | +6.00 | -7.00 |
 
-*(Nota: Esta es una muestra. El sistema aplica las validaciones dinámicamente para los 102 productos basados en sus IDs únicos).*
+*(Nota: la tabla es una muestra de 20 productos. El motor aplica las validaciones a cada producto según sus límites en la BD).*
 
-## Reglas de Validación Aplicadas:
-1. **Esfera Individual**: Si `esfera < esfera_desde` o `esfera > esfera_hasta` -> BLOQUEAR.
-2. **Cilindro Individual**: Si `abs(cilindro) > abs(cilindro_hasta)` -> BLOQUEAR.
-3. **Potencia Meridional**: Si `(esfera + cilindro) < suma_max_neg` o `(esfera + cilindro) > suma_max_pos` -> BLOQUEAR.
+## Reglas de Validación Aplicadas (`lib/optical-engine.ts`):
+1. **Esfera Individual**: Si `esfera < esfera_desde` o `esfera > esfera_hasta` -> BLOQUEAR. Sin tolerancia.
+2. **Cilindro Individual**: Si `abs(cilindro) > abs(cilindro_hasta) + 0.001` -> BLOQUEAR.
+3. **Potencia Meridional**: Si `(esfera + cilindro) > suma_max_pos + 0.001` o `(esfera + cilindro) < suma_max_neg - 0.001` -> BLOQUEAR.
+   - Si `suma_max_pos` es `null`, se usa `esfera_hasta` como límite máximo.
+   - Si `suma_max_neg` es `null`, se usa `esfera_desde` como límite mínimo.
+
+## Límites nulos
+
+Si un límite es `null` y no hay respaldo, la validación de ese límite **no se aplica** y la receta se acepta:
+- `esfera_desde` / `esfera_hasta` nulos: no se valida ese lado de la esfera.
+- `cilindro_hasta` nulo: no se valida el cilindro.
+- `suma_max_pos` y `esfera_hasta` nulos (o `suma_max_neg` y `esfera_desde` nulos): no se valida la suma de ese lado.
+
+Esto es el comportamiento actual, no un bloqueo por defecto. Ver `docs/AUDITORIA_2026-11.md` (límites null aceptan cualquier receta).
 
 ---
 Generado el 10/04/2026 para revisión de Pablo.

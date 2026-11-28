@@ -28,7 +28,7 @@ describe('RecetaModal - Pruebas de Lógica de Negocio', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         
-        (global.fetch as any).mockImplementation((url: string) => {
+        vi.mocked(global.fetch).mockImplementation(((url: string) => {
             if (url.includes('/api/dolar')) {
                 return Promise.resolve({ ok: true, json: () => Promise.resolve({ valor: 1000 }) });
             }
@@ -36,7 +36,7 @@ describe('RecetaModal - Pruebas de Lógica de Negocio', () => {
                 return Promise.resolve({ ok: true, json: () => Promise.resolve(mockTratamientos) });
             }
             return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
-        });
+        }) as unknown as typeof fetch);
         
         // Mock robusto de localStorage
         const store: Record<string, string> = {};
@@ -46,7 +46,7 @@ describe('RecetaModal - Pruebas de Lógica de Negocio', () => {
             clear: vi.fn(() => { for (const key in store) delete store[key]; }),
             removeItem: vi.fn((key: string) => { delete store[key]; }),
             length: 0,
-            key: vi.fn((index: number) => null)
+            key: vi.fn(() => null)
         };
         
         vi.stubGlobal('localStorage', localStorageMock);
@@ -118,6 +118,18 @@ describe('RecetaModal - Pruebas de Lógica de Negocio', () => {
         fireEvent.change(inputsCilindro[0], { target: { value: '-2.00' } });
 
         expect(screen.getByText(/POTENCIA COMBINADA|excede el límite/i)).toBeInTheDocument();
+    });
+
+    it('no permite agregar una receta con valores no numéricos', async () => {
+        render(<RecetaModal producto={mockProducto} onClose={() => {}} />);
+        await waitFor(() => expect(screen.queryByText(/Cargando/i)).not.toBeInTheDocument());
+
+        fireEvent.click(screen.getAllByText(/Ojo Derecho/i)[0]);
+        fireEvent.change(screen.getByPlaceholderText(/Ej: -4\.00/i), { target: { value: 'abc' } });
+        fireEvent.change(screen.getByPlaceholderText(/Ej: -1\.00/i), { target: { value: '0' } });
+
+        expect(screen.getByText(/Agregar al Pedido/i).closest('button')).toBeDisabled();
+        expect(localStorage.setItem).not.toHaveBeenCalled();
     });
 
     it('debe incluir Prisma y Armazón en el payload del carrito para AMBOS ojos', async () => {

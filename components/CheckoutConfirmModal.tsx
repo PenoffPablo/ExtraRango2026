@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import {
     ArrowLeft, ShieldCheck, FileText, Receipt, Copy, CheckCircle,
     Clock, Building2, Package, Eye, Layers, X
@@ -10,6 +9,7 @@ import {
     CUENTAS_BANCARIAS, type TipoComprobante,
     IVA_PORCENTAJE, DESCUENTO_ANTICIPADO_PORCENTAJE, DESCUENTO_HORAS_LIMITE
 } from "@/lib/cuentas-bancarias";
+import { aItemPedido, leerUsuarioLocal, useCarrito, vaciarCarrito } from "@/lib/carrito";
 
 interface CheckoutConfirmModalProps {
     tipoComprobante: TipoComprobante;
@@ -17,44 +17,68 @@ interface CheckoutConfirmModalProps {
     onClose: () => void;
 }
 
+/** Totales calculados por el servidor (POST /api/pedidos/cotizar): son los que se cobran. */
+interface VistaPrevia {
+    total_ars: number;
+    monto_iva_ars: number;
+    total_con_iva: number;
+    total_con_descuento: number;
+    subtotales_items_ars: number[];
+}
+
+const ETIQUETA_ENVIO: Record<string, string> = { ANDREANI: "Andreani", CORREO_ARGENTINO: "Correo Argentino", OCA: "OCA" };
+const pesos = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onClose }: CheckoutConfirmModalProps) {
-    const router = useRouter();
+    const cartItems = useCarrito();
     const [isVisible, setIsVisible] = useState(false);
     const [loading, setLoading] = useState(false);
-    const [cotizacion, setCotizacion] = useState(1500);
-    const [cartItems, setCartItems] = useState<any[]>([]);
+    const [vistaPrevia, setVistaPrevia] = useState<VistaPrevia | null>(null);
+    const [errorVistaPrevia, setErrorVistaPrevia] = useState<string | null>(null);
     const [cbuCopied, setCbuCopied] = useState(false);
     const [aliasCopied, setAliasCopied] = useState(false);
     const [comprobanteTransferencia, setComprobanteTransferencia] = useState("");
     const [idempotencyKey] = useState(() => crypto.randomUUID());
 
     const cuenta = CUENTAS_BANCARIAS[tipoComprobante];
+    const itemsPedido = cartItems.map(aItemPedido);
+    const firmaItems = JSON.stringify(itemsPedido);
 
     useEffect(() => {
         const timer = setTimeout(() => setIsVisible(true), 10);
-
-        // Cargar items del carrito
-        const cartJson = localStorage.getItem("cart_extrarango");
-        if (cartJson) setCartItems(JSON.parse(cartJson));
-
-        // Obtener cotización
-        fetch("/api/dolar")
-            .then(res => res.json())
-            .then(data => { if (data.valor) setCotizacion(Number(data.valor)); })
-            .catch(() => {});
-
         return () => clearTimeout(timer);
     }, []);
 
-    // Cálculos
-    const totalUSD = cartItems.reduce((acc: number, item: any) => {
-        if (item.totalUsd) return acc + item.totalUsd;
-        return acc + (Number(item.precio) * (item.quantity || 1));
-    }, 0);
-    const totalARS = totalUSD * cotizacion;
-    const montoIVA = tipoComprobante === "FACTURA_A" ? totalARS * IVA_PORCENTAJE : 0;
-    const totalFinal = totalARS + montoIVA;
-    const totalConDescuento = totalFinal * (1 - DESCUENTO_ANTICIPADO_PORCENTAJE);
+    // Pedir al servidor los totales reales (mismo cálculo que al confirmar)
+    useEffect(() => {
+        // Tras confirmar se vacía el carrito antes de cerrar el modal: no hay nada que cotizar
+        if (firmaItems === "[]") return;
+        let cancelado = false;
+        fetch("/api/pedidos/cotizar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tipo_comprobante: tipoComprobante, items: JSON.parse(firmaItems) }),
+        })
+            .then(async res => {
+                const data = await res.json();
+                if (cancelado) return;
+                if (res.ok && typeof data?.total_ars === "number") {
+                    setVistaPrevia(data);
+                    setErrorVistaPrevia(null);
+                } else {
+                    setVistaPrevia(null);
+                    setErrorVistaPrevia(data?.error || "No se pudo calcular el total del pedido.");
+                }
+            })
+            .catch(() => { if (!cancelado) setErrorVistaPrevia("No se pudo conectar para calcular el total."); });
+        return () => { cancelado = true; };
+    }, [tipoComprobante, firmaItems]);
+
+    const totalARS = vistaPrevia?.total_ars ?? 0;
+    const montoIVA = vistaPrevia?.monto_iva_ars ?? 0;
+    const totalFinal = vistaPrevia?.total_con_iva ?? 0;
+    const totalConDescuento = vistaPrevia?.total_con_descuento ?? 0;
+    const puedeConfirmar = vistaPrevia !== null && cartItems.length > 0;
 
     const copyToClipboard = async (text: string, type: "cbu" | "alias") => {
         try {
@@ -79,50 +103,20 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
     const handleConfirmar = async () => {
         setLoading(true);
 
-        const storedUser = JSON.parse(localStorage.getItem("usuario_extrarango") || "{}");
-        const dirEnvio = storedUser.calle ? `${storedUser.calle} ${storedUser.numeracion || ''}${storedUser.departamento ? ' Dpto ' + storedUser.departamento : ''}`.trim() : null;
+        const storedUser = leerUsuarioLocal();
+        const dirEnvio = storedUser?.calle ? `${storedUser.calle} ${storedUser.numeracion || ''}${storedUser.departamento ? ' Dpto ' + storedUser.departamento : ''}`.trim() : null;
 
+        // Sin precios ni totales: el servidor los recalcula desde la BD
         const orderPayload = {
             idempotencyKey,
             tipo_comprobante: tipoComprobante,
             metodo_envio: metodoEnvio,
             direccion_envio: dirEnvio,
-            codigo_postal: storedUser.codigo_postal || null,
-            localidad: storedUser.localidad || null,
-            provincia_envio: storedUser.provincia || null,
+            codigo_postal: storedUser?.codigo_postal || null,
+            localidad: storedUser?.localidad || null,
+            provincia_envio: storedUser?.provincia || null,
             comprobante_transferencia: comprobanteTransferencia.trim() || undefined,
-            cotizacion_dolar: cotizacion,
-            total_usd: totalUSD,
-            items: cartItems.map((item: any) => ({
-                id: item.productoId || item.id,
-                cantidad: item.cantidad || item.quantity || 1,
-                precio: item.precioUnitarioUsd || item.precio,
-                nombre: item.nombre,
-                ojo: item.ojo || "AMBOS",
-                esfera: item.esfera ?? null,
-                cilindro: item.cilindro ?? null,
-                eje: item.eje ?? null,
-                esferaOD: item.esferaOD ?? null,
-                cilindroOD: item.cilindroOD ?? null,
-                ejeOD: item.ejeOD ?? null,
-                esferaOI: item.esferaOI ?? null,
-                cilindroOI: item.cilindroOI ?? null,
-                ejeOI: item.ejeOI ?? null,
-                adicion: item.adicion ?? null,
-                adicionOD: item.adicionOD ?? null,
-                adicionOI: item.adicionOI ?? null,
-                prisma: item.prisma ?? null,
-                ejePrisma: item.ejePrisma ?? null,
-                prismaOD: item.prismaOD ?? null,
-                ejePrismaOD: item.ejePrismaOD ?? null,
-                prismaOI: item.prismaOI ?? null,
-                ejePrismaOI: item.ejePrismaOI ?? null,
-                armazonTransversal: item.armazonTransversal ?? null,
-                armazonAltura: item.armazonAltura ?? null,
-                armazonDiagonal: item.armazonDiagonal ?? null,
-                armazonPuente: item.armazonPuente ?? null,
-                tratamientos: item.tratamientos || [],
-            }))
+            items: itemsPedido,
         };
 
         try {
@@ -135,8 +129,7 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
             const data = await response.json();
 
             if (response.ok) {
-                localStorage.removeItem("cart_extrarango");
-                window.dispatchEvent(new Event("cartUpdated"));
+                vaciarCarrito();
 
                 const successEvent = new CustomEvent("orderSuccess", {
                     detail: {
@@ -152,16 +145,16 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
             } else {
                 throw new Error(data.error || "Error al procesar");
             }
-        } catch (error: any) {
+        } catch (error) {
             console.error("Error Checkout:", error);
-            alert("Hubo un error: " + error.message);
+            alert("Hubo un error: " + (error instanceof Error ? error.message : "Error al procesar"));
         } finally {
             setLoading(false);
         }
     };
 
     // Helpers para renderizar prescripción
-    const formatValue = (val: any) => {
+    const formatValue = (val: number | null | undefined) => {
         if (val === null || val === undefined) return null;
         const n = Number(val);
         return n >= 0 ? `+${n.toFixed(2)}` : n.toFixed(2);
@@ -212,7 +205,7 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
                                 <div>
                                     <p className="text-[10px] font-black text-gray-500 uppercase tracking-widest mb-0.5">Método de Envío</p>
                                     <p className="text-sm font-black text-[#1F4E79]">
-                                        {metodoEnvio === "ANDREANI" ? "Andreani" : metodoEnvio === "CORREO_ARGENTINO" ? "Correo Argentino" : "OCA"} (Pago en Destino)
+                                        {ETIQUETA_ENVIO[metodoEnvio] ?? metodoEnvio} (Pago en Destino)
                                     </p>
                                 </div>
                             </div>
@@ -229,8 +222,7 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
                         <div className="bg-gray-50 rounded-2xl border border-gray-100 overflow-hidden divide-y divide-gray-100">
                             {cartItems.map((item, idx) => {
                                 const itemKey = item.cartItemId || item.id || idx;
-                                const itemTotalUsd = item.totalUsd || (Number(item.precio) * (item.quantity || 1));
-                                const itemTotalArs = itemTotalUsd * cotizacion;
+                                const itemTotalArs = vistaPrevia?.subtotales_items_ars[idx];
 
                                 return (
                                     <div key={itemKey} className="px-4 py-3 hover:bg-white/60 transition-colors">
@@ -254,11 +246,9 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
                                             </div>
                                             <div className="text-right shrink-0">
                                                 <p className="text-sm font-black text-[#00D1C1]">
-                                                    ${itemTotalArs.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                    {itemTotalArs !== undefined ? `$${pesos(itemTotalArs)}` : "…"}
                                                 </p>
-                                                <p className="text-[9px] text-gray-400 font-medium">
-                                                    USD {itemTotalUsd.toFixed(2)}
-                                                </p>
+                                                <p className="text-[9px] text-gray-400 font-medium">sin IVA</p>
                                             </div>
                                         </div>
 
@@ -312,7 +302,15 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
 
                     {/* ─── RESUMEN FINANCIERO ─── */}
                     <section>
-                        <div className="bg-gradient-to-br from-[#1F4E79] via-[#1F4E79] to-[#00D1C1] rounded-2xl p-4 md:p-5 text-white">
+                        {errorVistaPrevia && (
+                            <div className="mb-3 px-4 py-3 bg-red-50 border border-red-200 rounded-xl text-red-600 text-xs font-bold">
+                                ⚠️ {errorVistaPrevia}
+                            </div>
+                        )}
+                        {!vistaPrevia && !errorVistaPrevia && (
+                            <p className="mb-3 text-xs text-gray-400 font-bold animate-pulse">Calculando el total con los precios vigentes…</p>
+                        )}
+                        <div className={`bg-gradient-to-br from-[#1F4E79] via-[#1F4E79] to-[#00D1C1] rounded-2xl p-4 md:p-5 text-white ${vistaPrevia ? "" : "opacity-50"}`}>
                             <div className="space-y-2">
                                 <div className="flex justify-between text-sm">
                                     <span className="text-white/60">Subtotal ({cartItems.length} producto{cartItems.length !== 1 ? 's' : ''})</span>
@@ -320,7 +318,7 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
                                 </div>
                                 {tipoComprobante === "FACTURA_A" && (
                                     <div className="flex justify-between text-sm">
-                                        <span className="text-white/60">IVA 21%</span>
+                                        <span className="text-white/60">IVA {Math.round(IVA_PORCENTAJE * 100)}%</span>
                                         <span className="font-bold">+ ${montoIVA.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                                     </div>
                                 )}
@@ -360,7 +358,7 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
                                 : "bg-[#00D1C1]/10 text-[#00D1C1]"
                         }`}>
                             {tipoComprobante === "FACTURA_A" ? <FileText size={14} /> : <Receipt size={14} />}
-                            {tipoComprobante === "FACTURA_A" ? "Factura A — Con IVA 21%" : "Remito — Sin IVA"}
+                            {tipoComprobante === "FACTURA_A" ? `Factura A — Con IVA ${Math.round(IVA_PORCENTAJE * 100)}%` : "Remito — Sin IVA"}
                         </div>
 
                         <div className="bg-gray-50 rounded-2xl border border-gray-100 p-3 md:p-4 space-y-3">
@@ -459,7 +457,7 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
                     </button>
                     <button
                         onClick={handleConfirmar}
-                        disabled={loading}
+                        disabled={loading || !puedeConfirmar}
                         className="flex-1 bg-gradient-to-r from-[#00D1C1] to-[#00b8a9] text-white font-black py-3 md:py-3.5 rounded-xl hover:shadow-lg hover:shadow-[#00D1C1]/30 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm"
                     >
                         {loading ? (

@@ -10,6 +10,8 @@ He organizado la documentación del proyecto en los siguientes manuales específ
 - ⚖️ **[Reglas de Negocio](docs/BUSINESS_RULES.md)**: Cotización, compatibilidad de materiales y validaciones ópticas.
 - 📊 **[Esquema de Base de Datos](docs/DATABASE_SCHEMA.md)**: Modelos de Prisma y estructura relacional.
 - 🧪 **[Arsenal de Testing](docs/TESTING.md)**: Guía para ejecutar y crear pruebas automatizadas con Vitest.
+- 🔍 **[Auditoría Técnica de Rangos](docs/AUDITORIA_TECNICA.md)**: Rangos de esfera y potencia meridional de una muestra de productos.
+- 🛡️ **[Auditoría de Noviembre 2026](docs/AUDITORIA_2026-11.md)**: Hallazgos consolidados (seguridad, reglas de negocio, base de datos) con prioridad y estado.
 
 ## 🛠️ Instalación y Desarrollo
 
@@ -38,12 +40,13 @@ He organizado la documentación del proyecto en los siguientes manuales específ
 
 5.  **Ejecutar Tests**:
     ```bash
-    npm test
+    npx vitest run    # una sola pasada
+    npm test          # modo watch
     ```
 
 ## ✨ Características Principales
 
-- **Cotización Dinámica**: Precios en ARS basados en cotización de dolar diaria.
-- **Configurador Óptico**: Soporte para Prisma, Adición (ADD) y validación de Potencia Meridional.
+- **Cotización Dinámica**: Precios en ARS según el dólar oficial (Bluelytics), con caché de 60 minutos.
+- **Configurador Óptico**: Esfera, cilindro, eje, adición (ADD), prisma y eje de prisma, con validación de rangos y de Potencia Meridional.
 - **Medidas de Armazón**: Captura de distancias físicas (A, B, ED, DBL) para montajes precisos.
 - **Carrito Inteligente**: Desdoblamiento automático de pedidos por ojo para laboratorio.

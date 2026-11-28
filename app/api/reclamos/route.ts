@@ -1,60 +1,61 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { verificarToken } from "@/lib/auth";
-import { z } from "zod";
+import { consumirIntento, LIMITES } from "@/lib/rate-limit";
+import { leerJson, primerError, z } from "@/lib/validacion";
 
 const reclamoSchema = z.object({
     pedido_id: z.number().int().positive(),
     tipo: z.enum(["PRODUCTO_DEFECTUOSO", "RECETA_INCORRECTA", "DEMORA_ENVIO", "FACTURACION", "OTRO"]),
-    descripcion: z.string().min(10, "La descripción debe tener al menos 10 caracteres").max(2000),
+    descripcion: z.string().trim()
+        .min(10, "La descripción debe tener al menos 10 caracteres")
+        .max(2000, "La descripción no puede superar los 2000 caracteres"),
 });
 
 /**
- * POST /api/reclamos — Crear un nuevo reclamo (usuario autenticado)
+ * POST /api/reclamos — Crear un nuevo reclamo (usuario autenticado, solo sobre sus pedidos)
  */
 export async function POST(req: Request) {
     try {
-        const tokenPayload = await verificarToken();
-        if (!tokenPayload) {
+        const usuario = await verificarToken();
+        if (!usuario) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 });
         }
 
-        const body = await req.json();
-        const parsed = reclamoSchema.safeParse(body);
+        const parsed = reclamoSchema.safeParse(await leerJson(req));
         if (!parsed.success) {
+            return NextResponse.json({ error: primerError(parsed.error) }, { status: 400 });
+        }
+        const { pedido_id, tipo, descripcion } = parsed.data;
+
+        const limite = consumirIntento(`reclamos:${usuario.id}`, LIMITES.RECLAMOS_POR_USUARIO.max, LIMITES.RECLAMOS_POR_USUARIO.ventanaMs);
+        if (!limite.permitido) {
             return NextResponse.json(
-                { error: "Datos inválidos", detalles: parsed.error.format() },
-                { status: 400 }
+                { error: "Alcanzaste el máximo de reclamos por hora. Intentá más tarde." },
+                { status: 429, headers: { "Retry-After": String(limite.reintentarEn) } }
             );
         }
 
-        const { pedido_id, tipo, descripcion } = parsed.data;
-        const usuario_id = tokenPayload.id;
-
-        // Verificar que el pedido pertenece al usuario
         const pedido = await db.pedidos.findFirst({
-            where: { id: pedido_id, usuario_id: Number(usuario_id) },
+            where: { id: pedido_id, usuario_id: usuario.id },
+            select: { id: true },
         });
-
         if (!pedido) {
-            return NextResponse.json(
-                { error: "Pedido no encontrado o no te pertenece." },
-                { status: 404 }
-            );
+            return NextResponse.json({ error: "Pedido no encontrado o no te pertenece." }, { status: 404 });
         }
 
         const reclamo = await db.reclamos.create({
             data: {
-                usuario_id: Number(usuario_id),
+                usuario_id: usuario.id,
                 pedido_id,
                 tipo,
-                descripcion,
+                descripcion: descripcion.replace(/[<>]/g, ""),
                 estado: "ABIERTO",
             },
         });
 
         return NextResponse.json({ success: true, reclamo });
-    } catch (error: any) {
+    } catch (error) {
         console.error("ERROR_CREAR_RECLAMO:", error);
         return NextResponse.json({ error: "Error interno" }, { status: 500 });
     }
@@ -65,23 +66,19 @@ export async function POST(req: Request) {
  */
 export async function GET() {
     try {
-        const tokenPayload = await verificarToken();
-        if (!tokenPayload) {
+        const usuario = await verificarToken();
+        if (!usuario) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 });
         }
 
         const reclamos = await db.reclamos.findMany({
-            where: { usuario_id: Number(tokenPayload.id) },
-            include: {
-                pedidos: {
-                    select: { id: true, fecha_pedido: true, estado: true, total_ars: true },
-                },
-            },
+            where: { usuario_id: usuario.id },
+            include: { pedidos: { select: { id: true, fecha_pedido: true, estado: true, total_ars: true } } },
             orderBy: { fecha_creacion: "desc" },
         });
 
         return NextResponse.json(reclamos);
-    } catch (error: any) {
+    } catch (error) {
         console.error("ERROR_LISTAR_RECLAMOS:", error);
         return NextResponse.json({ error: "Error interno" }, { status: 500 });
     }

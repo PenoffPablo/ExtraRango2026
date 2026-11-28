@@ -1,7 +1,9 @@
 "use client";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Send, Package, Clock, CheckCircle, XCircle, ChevronDown } from "lucide-react";
+import { AlertTriangle, Send, Package, Clock, CheckCircle, XCircle, type LucideIcon } from "lucide-react";
+import { leerUsuarioLocal } from "@/lib/carrito";
+import { type PedidoApi, type ReclamoApi } from "@/lib/tipos-api";
 
 const TIPOS_RECLAMO = [
     { value: "PRODUCTO_DEFECTUOSO", label: "Producto defectuoso" },
@@ -18,7 +20,7 @@ const ESTADO_COLORS: Record<string, string> = {
     CERRADO: "bg-gray-100 text-gray-600",
 };
 
-const ESTADO_ICONS: Record<string, any> = {
+const ESTADO_ICONS: Record<string, LucideIcon> = {
     ABIERTO: Clock,
     EN_REVISION: Package,
     RESUELTO: CheckCircle,
@@ -27,8 +29,8 @@ const ESTADO_ICONS: Record<string, any> = {
 
 export default function ReclamosPage() {
     const router = useRouter();
-    const [pedidos, setPedidos] = useState<any[]>([]);
-    const [reclamos, setReclamos] = useState<any[]>([]);
+    const [pedidos, setPedidos] = useState<PedidoApi[]>([]);
+    const [reclamos, setReclamos] = useState<ReclamoApi[]>([]);
     const [loading, setLoading] = useState(true);
     const [sending, setSending] = useState(false);
     const [formData, setFormData] = useState({
@@ -40,8 +42,7 @@ export default function ReclamosPage() {
     const [success, setSuccess] = useState("");
 
     useEffect(() => {
-        const storedUser = localStorage.getItem("usuario_extrarango");
-        if (!storedUser) {
+        if (!leerUsuarioLocal()) {
             router.replace("/login");
             return;
         }
@@ -204,7 +205,7 @@ export default function ReclamosPage() {
                         </div>
                     ) : (
                         <div className="space-y-4">
-                            {reclamos.map((r: any) => {
+                            {reclamos.map((r) => {
                                 const EstadoIcon = ESTADO_ICONS[r.estado] || Clock;
                                 return (
                                     <div key={r.id} className="border border-gray-100 rounded-xl p-4 hover:shadow-md transition-shadow">

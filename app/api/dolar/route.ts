@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
 import { getDollarRate } from "@/lib/getDollar";
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
+/** GET /api/dolar — Cotización vigente, o 503 si no hay una válida (ventas suspendidas). */
 export async function GET() {
-    try {
-        let cotizacion = await getDollarRate();
-        if (!cotizacion) {
-            cotizacion = 1480; // fallback
-        }
-
-        return NextResponse.json({ valor: cotizacion });
-    } catch (error) {
-        return NextResponse.json({ valor: 1480 }, { status: 500 });
+    const cotizacion = await getDollarRate();
+    if (!cotizacion) {
+        return NextResponse.json(
+            { valor: null, error: "Cotización del dólar no disponible" },
+            { status: 503, headers: { "Cache-Control": "no-store" } }
+        );
     }
+    return NextResponse.json({ valor: cotizacion }, { headers: { "Cache-Control": "no-store" } });
 }

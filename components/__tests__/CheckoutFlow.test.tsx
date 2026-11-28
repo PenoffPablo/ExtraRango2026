@@ -20,7 +20,7 @@ describe('CheckoutConfirmModal (Integration)', () => {
       Promise.resolve({
         json: () => Promise.resolve({ valor: 1500 }),
         ok: true,
-      } as any)
+      } as Response)
     );
   });
 

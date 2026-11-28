@@ -4,41 +4,50 @@ import { getDollarRate } from "@/lib/getDollar";
 
 export const revalidate = 3600;
 
-export default async function Home() {
-  try {
-    const productosRaw = await productService.getAllRaw();
-    let tasaDolar = await getDollarRate();
-    if (!tasaDolar) {
-      tasaDolar = 1480;
-    }
+type ProductoBd = Awaited<ReturnType<typeof productService.getAllRaw>>[number];
 
-    const productos = productosRaw.map((p: any) => {
-      const precioUsd = Number(p.precio_base_usd);
-      const precioArs = Math.round(precioUsd * tasaDolar);
+/** Decimal de Prisma → string para el cliente, conservando el 0. */
+const aTexto = (valor: { toString(): string } | null | undefined) =>
+    valor === null || valor === undefined ? null : valor.toString();
 
-      return {
+function serializar(p: ProductoBd, tasaDolar: number | null) {
+    const precioUsd = Number(p.precio_base_usd);
+    return {
         ...p,
         precio_base_usd: p.precio_base_usd.toString(),
-        precio_ars: precioArs.toLocaleString('es-AR', {
-          minimumFractionDigits: 0,
-          maximumFractionDigits: 0
-        }),
-        indice_refraccion: p.indice_refraccion?.toString() || null,
-        esfera_desde: p.esfera_desde?.toString() || null,
-        esfera_hasta: p.esfera_hasta?.toString() || null,
-        cilindro_hasta: p.cilindro_hasta?.toString() || null,
-        suma_max_pos: p.suma_max_pos?.toString() || null,
-        suma_max_neg: p.suma_max_neg?.toString() || null,
-      };
-    });
+        // Sin cotización válida no se muestra precio en pesos ("Consultar") y no se puede comprar
+        precio_ars: tasaDolar
+            ? Math.round(precioUsd * tasaDolar).toLocaleString("es-AR", { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+            : undefined,
+        indice_refraccion: aTexto(p.indice_refraccion),
+        esfera_desde: aTexto(p.esfera_desde),
+        esfera_hasta: aTexto(p.esfera_hasta),
+        cilindro_hasta: aTexto(p.cilindro_hasta),
+        suma_max_pos: aTexto(p.suma_max_pos),
+        suma_max_neg: aTexto(p.suma_max_neg),
+    };
+}
+
+async function cargarCatalogo() {
+    try {
+        const [productosRaw, tasaDolar] = await Promise.all([productService.getAllRaw(), getDollarRate()]);
+        return productosRaw.map(p => serializar(p, tasaDolar));
+    } catch (error) {
+        console.error("Error crítico al cargar el catálogo:", error);
+        return null;
+    }
+}
+
+export default async function Home() {
+    const productos = await cargarCatalogo();
+
+    if (!productos) {
+        return <main className="pt-32 text-center text-gray-500">No pudimos cargar el catálogo. Intentá nuevamente en unos minutos.</main>;
+    }
 
     return (
-      <main className="bg-white min-h-screen selection:bg-[#00D1C1]/30">
-        <Hero productos={productos} />
-      </main>
+        <main className="bg-white min-h-screen selection:bg-[#00D1C1]/30">
+            <Hero productos={productos} />
+        </main>
     );
-  } catch (error) {
-    console.error("Error crítico:", error);
-    return <main>Error de carga</main>;
-  }
 }

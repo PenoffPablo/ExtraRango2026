@@ -4,14 +4,34 @@ import { useRouter } from "next/navigation";
 import { User, Phone, Save, AlertTriangle, Lock, ShoppingBag, Package, Calendar, DollarSign, XCircle, IdCard, MapPin, Building2, Copy, CheckCircle, Clock, FileText, Receipt, ChevronDown, ChevronUp, MessageCircle } from "lucide-react";
 import {
     CUENTAS_BANCARIAS, type TipoComprobante,
-    DESCUENTO_HORAS_LIMITE, DESCUENTO_ANTICIPADO_PORCENTAJE,
+    DESCUENTO_ANTICIPADO_PORCENTAJE, msRestantesDescuento,
     generarLinkWhatsAppPedido, extraerComprobante, WHATSAPP_EXTRARANGO_DISPLAY
 } from "@/lib/cuentas-bancarias";
+import { guardarUsuarioLocal, leerUsuarioLocal, useUsuarioLocal } from "@/lib/carrito";
+import { etiquetaEstado } from "@/lib/estados-pedido";
+import { formatoPesos, mensajeError, type PedidoApi } from "@/lib/tipos-api";
+
+function datosFormulario() {
+    const u = leerUsuarioLocal();
+    const texto = (v: unknown) => (typeof v === "string" ? v : "");
+    return {
+        nombre: texto(u?.nombre),
+        apellido: texto(u?.apellido),
+        telefono: texto(u?.telefono),
+        cuil: texto(u?.cuil),
+        codigo_postal: texto(u?.codigo_postal),
+        localidad: texto(u?.localidad),
+        razon_social: texto(u?.razon_social),
+        condicion_fiscal: texto(u?.condicion_fiscal),
+        password: "",
+        password_actual: "",
+    };
+}
 
 export default function PerfilPage() {
     const router = useRouter();
-    const [user, setUser] = useState<any>(null);
-    const [pedidos, setPedidos] = useState<any[]>([]);
+    const user = useUsuarioLocal();
+    const [pedidos, setPedidos] = useState<PedidoApi[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [expandedPedido, setExpandedPedido] = useState<number | null>(null);
@@ -20,43 +40,26 @@ export default function PerfilPage() {
     const [guardandoComprobante, setGuardandoComprobante] = useState<number | null>(null);
     const [now, setNow] = useState(new Date());
 
-    const [formData, setFormData] = useState({
-        nombre: "",
-        apellido: "",
-        telefono: "",
-        cuil: "",
-        codigo_postal: "",
-        localidad: "",
-        razon_social: "",
-        condicion_fiscal: "",
-        password: ""
-    });
+    // El formulario solo se muestra tras cargar el historial, así que leer localStorage aquí no
+    // genera diferencias con el render del servidor.
+    const [formData, setFormData] = useState(datosFormulario);
 
     useEffect(() => {
-        const storedUser = localStorage.getItem("usuario_extrarango");
-        if (!storedUser) {
+        if (!leerUsuarioLocal()) {
             router.replace("/login");
             return;
         }
 
-        const parsedUser = JSON.parse(storedUser);
-        setUser(parsedUser);
-
-        setFormData({
-            nombre: parsedUser.nombre || "",
-            apellido: parsedUser.apellido || "",
-            telefono: parsedUser.telefono || "",
-            cuil: parsedUser.cuil || "",
-            codigo_postal: parsedUser.codigo_postal || "",
-            localidad: parsedUser.localidad || "",
-            razon_social: parsedUser.razon_social || "",
-            condicion_fiscal: parsedUser.condicion_fiscal || "",
-            password: ""
-        });
-
         // Cargar Historial
         fetch(`/api/usuario/pedidos`)
-            .then(res => res.json())
+            .then(res => {
+                if (res.status === 401) {
+                    guardarUsuarioLocal(null);
+                    router.replace("/login");
+                    return null;
+                }
+                return res.json();
+            })
             .then(data => {
                 if (Array.isArray(data)) setPedidos(data);
                 setLoading(false);
@@ -74,7 +77,7 @@ export default function PerfilPage() {
         return () => clearInterval(interval);
     }, []);
 
-    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
     };
 
@@ -90,10 +93,9 @@ export default function PerfilPage() {
                 alert("Pedido cancelado correctamente.");
                 window.location.reload();
             } else {
-                const data = await res.json();
-                alert(data.error || "No se pudo cancelar el pedido.");
+                alert(await mensajeError(res, "No se pudo cancelar el pedido."));
             }
-        } catch (error) {
+        } catch {
             alert("Error al procesar la cancelación.");
         }
     };
@@ -126,23 +128,28 @@ export default function PerfilPage() {
         e.preventDefault();
         setSaving(true);
 
+        // La contraseña solo viaja si se quiere cambiar, junto con la actual (la exige el servidor)
+        const { password, password_actual, ...datos } = formData;
+        const payload = password ? { ...datos, password, password_actual } : datos;
+
         try {
             const res = await fetch("/api/usuario/perfil", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ ...formData }),
+                body: JSON.stringify(payload),
             });
 
-            if (!res.ok) throw new Error("Error al actualizar");
+            if (!res.ok) {
+                alert("❌ " + await mensajeError(res, "Hubo un error al guardar los cambios."));
+                return;
+            }
 
             const data = await res.json();
-            const updatedUser = { ...user, ...data };
-            localStorage.setItem("usuario_extrarango", JSON.stringify(updatedUser));
-            setUser(updatedUser);
+            if (user) guardarUsuarioLocal({ ...user, ...data });
 
-            alert("✅ Perfil actualizado correctamente");
-            setFormData(prev => ({ ...prev, password: "" }));
-        } catch (error) {
+            alert(password ? "✅ Perfil y contraseña actualizados. Se cerraron tus otras sesiones." : "✅ Perfil actualizado correctamente");
+            setFormData(prev => ({ ...prev, password: "", password_actual: "" }));
+        } catch {
             alert("Hubo un error al guardar los cambios.");
         } finally {
             setSaving(false);
@@ -159,11 +166,12 @@ export default function PerfilPage() {
 
             if (res.ok) {
                 await fetch("/api/auth/logout", { method: "POST" });
-                localStorage.removeItem("usuario_extrarango");
-                window.dispatchEvent(new Event("userLogin"));
+                guardarUsuarioLocal(null);
                 router.push("/");
+            } else {
+                alert(await mensajeError(res, "No se pudo dar de baja la cuenta."));
             }
-        } catch (error) {
+        } catch {
             alert("Error al procesar la baja.");
         }
     };
@@ -183,17 +191,16 @@ export default function PerfilPage() {
         setTimeout(() => setCopiedField(null), 2000);
     };
 
+    // Misma regla que aplica el admin al registrar el pago (vigente hasta las 24 h inclusive)
     const getCountdown = (fechaPedido: string) => {
-        const fecha = new Date(fechaPedido);
-        const limite = new Date(fecha.getTime() + DESCUENTO_HORAS_LIMITE * 60 * 60 * 1000);
-        const diff = limite.getTime() - now.getTime();
-        if (diff <= 0) return null; // Expirado
+        const diff = msRestantesDescuento(fechaPedido, now);
+        if (diff < 0) return null; // Expirado
         const horas = Math.floor(diff / (1000 * 60 * 60));
         const minutos = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
         return { horas, minutos };
     };
 
-    if (loading) return <div className="pt-32 text-center font-bold text-[#1F4E79] animate-pulse">CARGANDO PERFIL...</div>;
+    if (loading || !user) return <div className="pt-32 text-center font-bold text-[#1F4E79] animate-pulse">CARGANDO PERFIL...</div>;
 
     return (
         <div className="min-h-screen bg-gray-50 pt-28 pb-12 px-4 md:px-8">
@@ -264,7 +271,7 @@ export default function PerfilPage() {
                                 </div>
                                 <div>
                                     <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest ml-1">Condición Fiscal</label>
-                                    <select name="condicion_fiscal" value={formData.condicion_fiscal} onChange={handleChange as any} className="w-full bg-gray-50 p-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#00D1C1] appearance-none">
+                                    <select name="condicion_fiscal" value={formData.condicion_fiscal} onChange={handleChange} className="w-full bg-gray-50 p-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#00D1C1] appearance-none">
                                         <option value="">Seleccionar...</option>
                                         <option value="Responsable Inscripto">Responsable Inscripto</option>
                                         <option value="Monotributo">Monotributo</option>
@@ -295,16 +302,34 @@ export default function PerfilPage() {
                             <Lock className="text-gray-400" size={20} />
                             <h2 className="font-bold text-gray-700 uppercase text-sm">Seguridad</h2>
                         </div>
-                        <div>
-                            <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest ml-1">Cambiar Contraseña</label>
-                            <input
-                                type="password"
-                                name="password"
-                                placeholder="Escribe para cambiar (o deja vacío)"
-                                value={formData.password}
-                                onChange={handleChange}
-                                className="w-full bg-gray-50 p-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#00D1C1]"
-                            />
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest ml-1">Nueva Contraseña</label>
+                                <input
+                                    type="password"
+                                    name="password"
+                                    autoComplete="new-password"
+                                    placeholder="Escribe para cambiar (o deja vacío)"
+                                    value={formData.password}
+                                    onChange={handleChange}
+                                    className="w-full bg-gray-50 p-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#00D1C1]"
+                                />
+                            </div>
+                            {formData.password && (
+                                <div>
+                                    <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest ml-1">Contraseña Actual *</label>
+                                    <input
+                                        type="password"
+                                        name="password_actual"
+                                        autoComplete="current-password"
+                                        placeholder="Necesaria para confirmar el cambio"
+                                        value={formData.password_actual}
+                                        onChange={handleChange}
+                                        required
+                                        className="w-full bg-gray-50 p-2.5 rounded-xl border border-gray-200 text-sm font-semibold focus:outline-none focus:border-[#00D1C1]"
+                                    />
+                                </div>
+                            )}
                         </div>
                     </div>
 
@@ -334,7 +359,7 @@ export default function PerfilPage() {
                         </div>
                     ) : (
                         <div className="space-y-4">
-                            {pedidos.map((pedido: any) => (
+                            {pedidos.map((pedido) => (
                                 <div key={pedido.id} className="border border-gray-100 rounded-xl overflow-hidden hover:shadow-md transition-shadow duration-300">
                                     <div className="bg-gray-50/50 p-4 flex flex-wrap justify-between items-center gap-4">
 
@@ -360,7 +385,7 @@ export default function PerfilPage() {
                                             <div className="text-right">
                                                 <div className="flex items-center gap-1 text-[#1F4E79] font-black">
                                                     <DollarSign size={14} />
-                                                    {Number(pedido.total_ars).toFixed(2)}
+                                                    {formatoPesos(Number(pedido.total_ars) + Number(pedido.monto_iva_ars ?? 0))}
                                                 </div>
                                                 {/* Barra de progreso de pago */}
                                                 {(pedido.total_pagado_ars !== null && pedido.total_pagado_ars !== undefined) && (
@@ -368,10 +393,10 @@ export default function PerfilPage() {
                                                         <div className="w-full bg-gray-200 rounded-full h-1.5 overflow-hidden">
                                                             <div
                                                                 className="bg-[#00D1C1] h-1.5 rounded-full"
-                                                                style={{ width: `${Math.min(100, (Number(pedido.total_pagado_ars) / Number(pedido.total_ars)) * 100)}%` }}
+                                                                style={{ width: `${Math.min(100, (Number(pedido.total_pagado_ars) / (Number(pedido.total_ars) + Number(pedido.monto_iva_ars ?? 0) || 1)) * 100)}%` }}
                                                             />
                                                         </div>
-                                                        <span className="text-[8px] text-gray-400 font-bold">{Math.round((Number(pedido.total_pagado_ars) / Number(pedido.total_ars)) * 100)}% pagado</span>
+                                                        <span className="text-[8px] text-gray-400 font-bold">{Math.min(100, Math.round((Number(pedido.total_pagado_ars) / (Number(pedido.total_ars) + Number(pedido.monto_iva_ars ?? 0) || 1)) * 100))}% pagado</span>
                                                     </div>
                                                 )}
                                             </div>
@@ -381,16 +406,16 @@ export default function PerfilPage() {
                                                         💳 Ref: {extraerComprobante(pedido.notas_cliente)}
                                                     </span>
                                                 )}
-                                                <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wide ${pedido.estado === 'COMPLETADO' || pedido.estado === 'FINALIZADO' ? 'bg-green-100 text-green-600' : 'bg-amber-100 text-amber-600'
+                                                <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wide ${pedido.estado === 'FINALIZADO' ? 'bg-green-100 text-green-600' : pedido.estado === 'CANCELADO' ? 'bg-red-100 text-red-600' : 'bg-amber-100 text-amber-600'
                                                     }`}>
-                                                    {pedido.estado}
+                                                    {etiquetaEstado(pedido.estado)}
                                                 </span>
                                             </div>
                                         </div>
                                     </div>
 
                                     <div className="p-4 bg-white">
-                                        {pedido.detalles_pedido.map((detalle: any) => (
+                                        {pedido.detalles_pedido.map((detalle) => (
                                             <div key={detalle.id} className="flex justify-between items-center py-2 border-b border-gray-50 last:border-0">
                                                 <div className="flex items-center gap-3">
                                                     <div className="bg-gray-100 h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold text-gray-500">
@@ -402,22 +427,22 @@ export default function PerfilPage() {
                                                             {detalle.ojo && detalle.ojo !== "AMBOS" && (
                                                                 <span className="text-[9px] text-[#1F4E79] font-black uppercase bg-[#1F4E79]/10 px-1.5 py-0.5 rounded border border-[#1F4E79]/20">OJO {detalle.ojo}</span>
                                                             )}
-                                                            {(detalle.esfera !== null || detalle.cilindro !== null) && (
+                                                            {(detalle.esfera != null || detalle.cilindro != null) && (
                                                                 <span className="text-[9px] text-gray-600 font-bold uppercase bg-gray-100 px-1.5 py-0.5 rounded border border-gray-200">
-                                                                    ESF: {detalle.esfera !== null ? Number(detalle.esfera).toFixed(2) : "-"} <span className="text-gray-300 font-normal mx-0.5">|</span> CIL: {detalle.cilindro !== null ? Number(detalle.cilindro).toFixed(2) : "-"}
+                                                                    ESF: {detalle.esfera != null ? Number(detalle.esfera).toFixed(2) : "-"} <span className="text-gray-300 font-normal mx-0.5">|</span> CIL: {detalle.cilindro != null ? Number(detalle.cilindro).toFixed(2) : "-"}
                                                                 </span>
                                                             )}
-                                                            {detalle.adicion !== null && (
+                                                            {detalle.adicion != null && (
                                                                 <span className="text-[9px] text-amber-700 font-bold uppercase bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
                                                                     ADD: +{Number(detalle.adicion).toFixed(2)}
                                                                 </span>
                                                             )}
-                                                            {detalle.prisma !== null && (
+                                                            {detalle.prisma != null && (
                                                                 <span className="text-[9px] text-purple-700 font-bold uppercase bg-purple-50 px-1.5 py-0.5 rounded border border-purple-100">
-                                                                    Prisma: {Number(detalle.prisma).toFixed(2)}Δ {detalle.eje_prisma !== null ? `(B: ${detalle.eje_prisma}°)` : ""}
+                                                                    Prisma: {Number(detalle.prisma).toFixed(2)}Δ {detalle.eje_prisma != null ? `(B: ${detalle.eje_prisma}°)` : ""}
                                                                 </span>
                                                             )}
-                                                            {detalle.armazon_transversal !== null && (
+                                                            {detalle.armazon_transversal != null && (
                                                                 <span className="text-[9px] text-blue-700 font-bold uppercase bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100 flex gap-1">
                                                                     <span>Marco:</span>
                                                                     <span className="opacity-70 font-medium">A:{Number(detalle.armazon_transversal)} B:{Number(detalle.armazon_altura)} ED:{Number(detalle.armazon_diagonal)} DBL:{Number(detalle.armazon_puente)}</span>
@@ -582,9 +607,9 @@ export default function PerfilPage() {
                                                                 <a
                                                                     href={generarLinkWhatsAppPedido({
                                                                         pedidoId: pedido.id,
-                                                                        clienteNombre: `${user?.nombre || ''} ${user?.apellido || ''}`.trim() || user?.razon_social || undefined,
+                                                                        clienteNombre: `${user?.nombre || ''} ${user?.apellido || ''}`.trim() || (typeof user?.razon_social === "string" ? user.razon_social : undefined),
                                                                         totalArs: totalConIva,
-                                                                        tipoComprobante: pedido.tipo_comprobante,
+                                                                        tipoComprobante: pedido.tipo_comprobante ?? undefined,
                                                                         comprobanteTransferencia: comprobanteInputs[pedido.id] || comprobante
                                                                     })}
                                                                     target="_blank"

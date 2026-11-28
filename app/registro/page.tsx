@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { User, Mail, Lock, MapPin, Hash, IdCard } from "lucide-react";
+import { User, Lock, MapPin, IdCard } from "lucide-react";
 
 export default function RegistroPage() {
     const router = useRouter();
@@ -25,21 +25,26 @@ export default function RegistroPage() {
         setError("");
         setLoading(true);
 
-        const res = await fetch("/api/auth/register", {
-            method: "POST",
-            body: JSON.stringify(info),
-            headers: { "Content-Type": "application/json" }
-        });
+        try {
+            const res = await fetch("/api/auth/register", {
+                method: "POST",
+                body: JSON.stringify(info),
+                headers: { "Content-Type": "application/json" }
+            });
+            const data = await res.json();
 
-        const data = await res.json();
+            if (!res.ok) {
+                setError(data.error || "No se pudo completar el registro.");
+                setLoading(false);
+                return;
+            }
 
-        if (!res.ok) {
-            setError(data.error);
+            // El servidor ya abrió la sesión; /login la detecta y redirige al inicio
+            router.push("/login");
+        } catch {
+            setError("Error de conexión");
             setLoading(false);
-            return;
         }
-
-        router.push("/login");
     };
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
