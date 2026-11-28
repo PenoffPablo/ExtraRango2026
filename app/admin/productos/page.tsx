@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
-    Save, ArrowLeft, Package, DollarSign, Search, Plus, Edit2,
-    Check, X, RefreshCw, AlertCircle, Eye, Layers, TrendingUp
+    Save, ArrowLeft, Package, Search, Plus, Edit2,
+    Check, X, RefreshCw, AlertCircle, TrendingUp
 } from "lucide-react";
 import Link from "next/link";
 
@@ -21,7 +21,6 @@ interface ProductoAdmin {
     esfera_hasta: number | null;
     cilindro_hasta: number | null;
     precio_base_usd: number;
-    stock_actual: number | null;
     suma_max_pos: number | null;
     suma_max_neg: number | null;
 }
@@ -32,17 +31,13 @@ export default function GestorProductosPage() {
     const [loading, setLoading] = useState(true);
     const [busqueda, setBusqueda] = useState("");
     const [filtroLinea, setFiltroLinea] = useState("TODAS");
-    const [cotizacion, setCotizacion] = useState<number>(1480);
+    const [cotizacion, setCotizacion] = useState<number | null>(null);
 
     // Estado para edición inline de precio
     const [editingPrecioId, setEditingPrecioId] = useState<number | null>(null);
     const [precioTemp, setPrecioTemp] = useState<string>("");
     const [guardandoPrecio, setGuardandoPrecio] = useState(false);
 
-    // Estado para edición inline de stock
-    const [editingStockId, setEditingStockId] = useState<number | null>(null);
-    const [stockTemp, setStockTemp] = useState<string>("");
-    const [guardandoStock, setGuardandoStock] = useState(false);
 
     // Modal de creación / edición completa
     const [modalAbierto, setModalAbierto] = useState(false);
@@ -57,7 +52,6 @@ export default function GestorProductosPage() {
         material: "",
         linea: "",
         precio_base_usd: "",
-        stock_actual: "0",
         esfera_desde: "",
         esfera_hasta: "",
         cilindro_hasta: "",
@@ -67,44 +61,41 @@ export default function GestorProductosPage() {
 
     const [mensajeExito, setMensajeExito] = useState("");
 
-    // Cargar productos y cotización
-    const cargarDatos = async () => {
-        setLoading(true);
+    // Cargar productos y cotización.
+    // El acceso lo controlan proxy.ts y la API (rol ADMIN en BD); un 401 devuelve al inicio.
+    const obtenerDatos = useCallback(async (): Promise<{ productos: ProductoAdmin[] | null; cotizacion: number | null } | null> => {
         try {
-            const [resProd, resDolar] = await Promise.all([
-                fetch("/api/admin/productos"),
-                fetch("/api/dolar")
-            ]);
-
+            const [resProd, resDolar] = await Promise.all([fetch("/api/admin/productos"), fetch("/api/dolar")]);
             if (resProd.status === 401) {
                 router.replace("/");
-                return;
+                return null;
             }
-
-            if (resProd.ok) {
-                const dataProd = await resProd.json();
-                setProductos(dataProd);
-            }
-
-            if (resDolar.ok) {
-                const dataDolar = await resDolar.json();
-                if (dataDolar.valor) setCotizacion(dataDolar.valor);
-            }
+            const dataDolar = await resDolar.json().catch(() => null);
+            return {
+                productos: resProd.ok ? ((await resProd.json()) as ProductoAdmin[]) : null,
+                cotizacion: Number(dataDolar?.valor) > 0 ? Number(dataDolar.valor) : null,
+            };
         } catch (error) {
             console.error("Error al cargar datos:", error);
-        } finally {
-            setLoading(false);
+            return { productos: null, cotizacion: null };
         }
-    };
+    }, [router]);
+
+    const aplicarDatos = useCallback((datos: Awaited<ReturnType<typeof obtenerDatos>>) => {
+        if (!datos) return;
+        if (datos.productos) setProductos(datos.productos);
+        setCotizacion(datos.cotizacion);
+        setLoading(false);
+    }, []);
 
     useEffect(() => {
-        const user = JSON.parse(localStorage.getItem("usuario_extrarango") || "{}");
-        if (user.rol !== "ADMIN") {
-            router.replace("/");
-            return;
-        }
-        cargarDatos();
-    }, [router]);
+        obtenerDatos().then(aplicarDatos);
+    }, [obtenerDatos, aplicarDatos]);
+
+    const recargar = () => {
+        setLoading(true);
+        obtenerDatos().then(aplicarDatos);
+    };
 
     // Líneas únicas para el selector de filtro
     const lineasDisponibles = useMemo(() => {
@@ -167,37 +158,6 @@ export default function GestorProductosPage() {
         }
     };
 
-    // Guardar stock inline
-    const handleGuardarStock = async (id: number, nuevoStock?: number) => {
-        const valorNum = nuevoStock !== undefined ? nuevoStock : parseInt(stockTemp, 10);
-        if (isNaN(valorNum) || valorNum < 0) {
-            alert("Ingrese un stock válido");
-            return;
-        }
-
-        setGuardandoStock(true);
-        try {
-            const res = await fetch("/api/admin/productos", {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ id, stock_actual: valorNum })
-            });
-
-            if (res.ok) {
-                setProductos(prev => prev.map(p => p.id === id ? { ...p, stock_actual: valorNum } : p));
-                setEditingStockId(null);
-                mostrarNotificacion("✅ Stock actualizado exitosamente");
-            } else {
-                const err = await res.json();
-                alert(`Error: ${err.error || "No se pudo actualizar el stock"}`);
-            }
-        } catch {
-            alert("Error de conexión");
-        } finally {
-            setGuardandoStock(false);
-        }
-    };
-
     // Abrir modal de nuevo producto
     const abrirModalNuevo = () => {
         setProductoEditando(null);
@@ -208,8 +168,7 @@ export default function GestorProductosPage() {
             material: "ORGANICO",
             linea: "Monofocal Laboratorio",
             precio_base_usd: "",
-            stock_actual: "0",
-            esfera_desde: "-6.00",
+                esfera_desde: "-6.00",
             esfera_hasta: "4.00",
             cilindro_hasta: "-2.00",
             suma_max_pos: "4.00",
@@ -229,7 +188,6 @@ export default function GestorProductosPage() {
             material: p.material || "",
             linea: p.linea || "",
             precio_base_usd: p.precio_base_usd.toString(),
-            stock_actual: (p.stock_actual ?? 0).toString(),
             esfera_desde: p.esfera_desde !== null ? p.esfera_desde.toString() : "",
             esfera_hasta: p.esfera_hasta !== null ? p.esfera_hasta.toString() : "",
             cilindro_hasta: p.cilindro_hasta !== null ? p.cilindro_hasta.toString() : "",
@@ -246,14 +204,13 @@ export default function GestorProductosPage() {
         setGuardandoModal(true);
         setModalError("");
 
-        const payload: any = {
+        const payload: Record<string, string | number | null> = {
             nombre: formModal.nombre,
             codigo_sku: formModal.codigo_sku || null,
             descripcion: formModal.descripcion || null,
             material: formModal.material || null,
             linea: formModal.linea || null,
             precio_base_usd: parseFloat(formModal.precio_base_usd),
-            stock_actual: parseInt(formModal.stock_actual, 10) || 0,
             esfera_desde: formModal.esfera_desde !== "" ? parseFloat(formModal.esfera_desde) : null,
             esfera_hasta: formModal.esfera_hasta !== "" ? parseFloat(formModal.esfera_hasta) : null,
             cilindro_hasta: formModal.cilindro_hasta !== "" ? parseFloat(formModal.cilindro_hasta) : null,
@@ -264,7 +221,7 @@ export default function GestorProductosPage() {
         try {
             const esEdicion = !!productoEditando;
             const method = esEdicion ? "PATCH" : "POST";
-            if (esEdicion) {
+            if (productoEditando) {
                 payload.id = productoEditando.id;
             }
 
@@ -278,7 +235,7 @@ export default function GestorProductosPage() {
             if (res.ok) {
                 mostrarNotificacion(esEdicion ? "✅ Producto modificado exitosamente" : "✅ Producto creado exitosamente");
                 setModalAbierto(false);
-                cargarDatos();
+                recargar();
             } else {
                 setModalError(data.error || "Ocurrió un error al procesar el producto");
             }
@@ -315,7 +272,7 @@ export default function GestorProductosPage() {
                             <div className="flex items-center gap-2">
                                 <Package className="text-[#00D1C1]" size={26} />
                                 <h1 className="text-2xl md:text-3xl font-black text-[#1F4E79] tracking-tight uppercase">
-                                    Catálogo de Cristales y Stock
+                                    Catálogo de Cristales (fabricación a pedido)
                                 </h1>
                             </div>
                             <p className="text-gray-500 text-xs md:text-sm mt-0.5">
@@ -326,7 +283,7 @@ export default function GestorProductosPage() {
 
                     <div className="flex items-center gap-3 w-full md:w-auto">
                         <button
-                            onClick={cargarDatos}
+                            onClick={recargar}
                             className="p-3 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 transition-colors"
                             title="Recargar catálogo"
                         >
@@ -366,7 +323,7 @@ export default function GestorProductosPage() {
                         <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block flex items-center gap-1">
                             <TrendingUp size={12} className="text-emerald-500" /> Dólar Vigente
                         </span>
-                        <span className="text-2xl font-black text-emerald-600">${cotizacion}</span>
+                        <span className="text-2xl font-black text-emerald-600">{cotizacion ? `$${cotizacion.toLocaleString("es-AR")}` : "No disponible"}</span>
                         <span className="text-xs text-gray-400 block mt-0.5">Bluelytics Cache 1h</span>
                     </div>
                 </div>
@@ -425,14 +382,13 @@ export default function GestorProductosPage() {
                                         <th className="py-3.5 px-4">Línea & Material</th>
                                         <th className="py-3.5 px-4 text-center">Rangos Ópticos</th>
                                         <th className="py-3.5 px-4 text-center">Precio Base USD (Par)</th>
-                                        <th className="py-3.5 px-4 text-center">Stock</th>
                                         <th className="py-3.5 px-4 text-right">Acciones</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-100 text-sm">
                                     {productosFiltrados.map((p) => {
                                         const isStockLinea = (p.linea || "").toLowerCase().includes("stock");
-                                        const precioArs = Math.round(p.precio_base_usd * cotizacion);
+                                        const precioArs = cotizacion ? Math.round(p.precio_base_usd * cotizacion) : null;
 
                                         return (
                                             <tr key={p.id} className="hover:bg-gray-50/60 transition-colors">
@@ -525,83 +481,9 @@ export default function GestorProductosPage() {
                                                                 <Edit2 size={12} className="text-gray-300 group-hover:text-amber-600" />
                                                             </div>
                                                             <span className="text-[10px] text-gray-400 group-hover:text-amber-700/80 font-medium">
-                                                                ~${precioArs.toLocaleString('es-AR')} ARS
+                                                                {precioArs !== null ? `~$${precioArs.toLocaleString('es-AR')} ARS` : "ARS no disponible"}
                                                             </span>
                                                         </button>
-                                                    )}
-                                                </td>
-
-                                                {/* Stock - Inline editable */}
-                                                <td className="py-3 px-4 text-center">
-                                                    {editingStockId === p.id ? (
-                                                        <div className="flex items-center justify-center gap-1">
-                                                            <input
-                                                                type="number"
-                                                                value={stockTemp}
-                                                                onChange={(e) => setStockTemp(e.target.value)}
-                                                                onKeyDown={(e) => e.key === "Enter" && handleGuardarStock(p.id)}
-                                                                className="w-16 bg-amber-50 border-2 border-amber-300 rounded-lg px-2 py-1 text-xs font-mono font-bold text-center focus:outline-none"
-                                                                autoFocus
-                                                            />
-                                                            <button
-                                                                onClick={() => handleGuardarStock(p.id)}
-                                                                disabled={guardandoStock}
-                                                                className="p-1 bg-emerald-500 text-white rounded-md hover:bg-emerald-600 disabled:opacity-50"
-                                                                title="Guardar"
-                                                            >
-                                                                <Check size={14} />
-                                                            </button>
-                                                            <button
-                                                                onClick={() => setEditingStockId(null)}
-                                                                className="p-1 bg-gray-200 text-gray-600 rounded-md hover:bg-gray-300"
-                                                                title="Cancelar"
-                                                            >
-                                                                <X size={14} />
-                                                            </button>
-                                                        </div>
-                                                    ) : (
-                                                        <div className="flex items-center justify-center gap-1.5">
-                                                            <span className={`text-xs font-mono font-bold px-2.5 py-1 rounded-full ${
-                                                                (p.stock_actual ?? 0) > 10
-                                                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                                                    : (p.stock_actual ?? 0) > 0
-                                                                    ? "bg-amber-50 text-amber-700 border border-amber-200"
-                                                                    : "bg-red-50 text-red-600 border border-red-200"
-                                                            }`}>
-                                                                {p.stock_actual ?? 0} u.
-                                                            </span>
-
-                                                            {/* Botones rápidos +/- para stock */}
-                                                            {isStockLinea && (
-                                                                <div className="flex items-center gap-0.5">
-                                                                    <button
-                                                                        onClick={() => handleGuardarStock(p.id, Math.max(0, (p.stock_actual ?? 0) - 1))}
-                                                                        className="w-5 h-5 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded flex items-center justify-center text-xs font-black"
-                                                                        title="Restar 1 unidad"
-                                                                    >
-                                                                        -
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={() => handleGuardarStock(p.id, (p.stock_actual ?? 0) + 1)}
-                                                                        className="w-5 h-5 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded flex items-center justify-center text-xs font-black"
-                                                                        title="Sumar 1 unidad"
-                                                                    >
-                                                                        +
-                                                                    </button>
-                                                                </div>
-                                                            )}
-
-                                                            <button
-                                                                onClick={() => {
-                                                                    setEditingStockId(p.id);
-                                                                    setStockTemp((p.stock_actual ?? 0).toString());
-                                                                }}
-                                                                className="text-gray-300 hover:text-gray-600 p-0.5"
-                                                                title="Editar stock manual"
-                                                            >
-                                                                <Edit2 size={12} />
-                                                            </button>
-                                                        </div>
                                                     )}
                                                 </td>
 
@@ -717,19 +599,6 @@ export default function GestorProductosPage() {
                                         onChange={(e) => setFormModal({ ...formModal, material: e.target.value })}
                                         className="w-full bg-gray-50 p-3 rounded-xl border border-gray-200 focus:outline-none focus:border-[#00D1C1]"
                                         placeholder="Ej: ORGANICO, MINERAL, POLICARBONATO"
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
-                                        Stock Actual
-                                    </label>
-                                    <input
-                                        type="number"
-                                        value={formModal.stock_actual}
-                                        onChange={(e) => setFormModal({ ...formModal, stock_actual: e.target.value })}
-                                        className="w-full bg-gray-50 p-3 rounded-xl border border-gray-200 font-mono focus:outline-none focus:border-[#00D1C1]"
-                                        placeholder="0"
                                     />
                                 </div>
 

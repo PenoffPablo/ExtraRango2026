@@ -2,25 +2,28 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Printer } from "lucide-react";
+import type { PedidoApi } from "@/lib/tipos-api";
 
 export default function RemitoPage() {
     const params = useParams();
-    const [pedido, setPedido] = useState<any>(null);
+    const [pedido, setPedido] = useState<PedidoApi | null>(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         // Buscar los datos del pedido específico
         fetch(`/api/admin/pedidos/${params.id}`)
-            .then(res => res.json())
-            .then(data => {
-                setPedido(data);
+            .then(async res => {
+                setPedido(res.ok ? ((await res.json()) as PedidoApi) : null);
                 setLoading(false);
             })
-            .catch(err => console.error(err));
+            .catch(err => {
+                console.error(err);
+                setLoading(false);
+            });
     }, [params.id]);
 
     if (loading) return <div className="p-10 text-center">Cargando remito...</div>;
-    if (!pedido || pedido.error) return <div className="p-10 text-center text-red-500">Pedido no encontrado</div>;
+    if (!pedido) return <div className="p-10 text-center text-red-500">Pedido no encontrado</div>;
 
     return (
         <div className="bg-white min-h-screen text-black pt-32 px-8 pb-8 font-sans">
@@ -158,28 +161,28 @@ export default function RemitoPage() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="info-row flex flex-col sm:flex-row">
                             <span className="info-label w-full sm:w-[100px] mb-1 sm:mb-0">Destinatario:</span>
-                            <span className="uppercase break-words">{pedido.usuarios.nombre} {pedido.usuarios.apellido}</span>
+                            <span className="uppercase break-words">{pedido.usuarios?.nombre} {pedido.usuarios?.apellido}</span>
                         </div>
                         <div className="info-row flex flex-col sm:flex-row">
                             <span className="info-label w-full sm:w-[100px] mb-1 sm:mb-0">CUIT/CUIL:</span>
-                            <span className="break-words">{pedido.usuarios.cuil}</span>
+                            <span className="break-words">{pedido.usuarios?.cuil}</span>
                         </div>
                         <div className="info-row flex flex-col sm:flex-row">
                             <span className="info-label w-full sm:w-[100px] mb-1 sm:mb-0">Email:</span>
-                            <span className="break-words max-w-xs">{pedido.usuarios.email}</span>
+                            <span className="break-words max-w-xs">{pedido.usuarios?.email}</span>
                         </div>
                         <div className="info-row flex flex-col sm:flex-row">
                             <span className="info-label w-full sm:w-[100px] mb-1 sm:mb-0">Dirección:</span>
                             <span className="uppercase break-words">
-                                {pedido.direccion_envio || `${pedido.usuarios.calle || '-'} ${pedido.usuarios.numeracion || ''} ${pedido.usuarios.departamento ? 'Dpto ' + pedido.usuarios.departamento : ''}`.trim()}
-                                {(pedido.codigo_postal || pedido.usuarios.codigo_postal) ? ` (CP: ${pedido.codigo_postal || pedido.usuarios.codigo_postal})` : ''}
-                                {(pedido.localidad || pedido.usuarios.localidad) ? ` - ${pedido.localidad || pedido.usuarios.localidad}` : ''}
-                                {(pedido.provincia_envio || pedido.usuarios.provincia) ? `, ${pedido.provincia_envio || pedido.usuarios.provincia}` : ''}
+                                {pedido.direccion_envio || `${pedido.usuarios?.calle || '-'} ${pedido.usuarios?.numeracion || ''} ${pedido.usuarios?.departamento ? 'Dpto ' + pedido.usuarios?.departamento : ''}`.trim()}
+                                {(pedido.codigo_postal || pedido.usuarios?.codigo_postal) ? ` (CP: ${pedido.codigo_postal || pedido.usuarios?.codigo_postal})` : ''}
+                                {(pedido.localidad || pedido.usuarios?.localidad) ? ` - ${pedido.localidad || pedido.usuarios?.localidad}` : ''}
+                                {(pedido.provincia_envio || pedido.usuarios?.provincia) ? `, ${pedido.provincia_envio || pedido.usuarios?.provincia}` : ''}
                             </span>
                         </div>
                         <div className="info-row flex flex-col sm:flex-row">
                             <span className="info-label w-full sm:w-[100px] mb-1 sm:mb-0">Teléfono:</span>
-                            <span className="break-words">{pedido.usuarios.telefono || 'No especificado'}</span>
+                            <span className="break-words">{pedido.usuarios?.telefono || 'No especificado'}</span>
                         </div>
                     </div>
                 </div>
@@ -195,7 +198,7 @@ export default function RemitoPage() {
                         </tr>
                     </thead>
                     <tbody>
-                        {pedido.detalles_pedido.map((item: any, i: number) => (
+                        {pedido.detalles_pedido.map((item, i) => (
                             <tr key={i}>
                                 <td className="text-center font-bold">{item.cantidad}</td>
                                 <td>
@@ -211,8 +214,9 @@ export default function RemitoPage() {
                                             {item.eje !== null && item.eje !== undefined && <span>Eje: {item.eje}°</span>}
                                         </div>
                                         {item.adicion !== null && item.adicion !== undefined && <div className="font-bold w-full mx-auto" style={{ color: '#b45309' }}>ADD: +{Number(item.adicion).toFixed(2)}</div>}
-                                        {item.prisma !== null && item.prisma !== undefined && <div className="font-bold w-full mx-auto mt-0.5" style={{ color: '#6d28d9' }}>Pri: {Number(item.prisma).toFixed(2)}Δ {item.eje_prisma !== null ? `(B:${item.eje_prisma}°)` : ""}</div>}
+                                        {item.prisma !== null && item.prisma !== undefined && <div className="font-bold w-full mx-auto mt-0.5" style={{ color: '#6d28d9' }}>Pri: {Number(item.prisma).toFixed(2)}Δ {item.eje_prisma != null ? `(B:${item.eje_prisma}°)` : ""}</div>}
                                         {item.armazon_transversal !== null && item.armazon_transversal !== undefined && <div className="text-gray-600 font-medium tracking-tighter w-full mx-auto mt-0.5">A:{item.armazon_transversal} B:{item.armazon_altura} ED:{item.armazon_diagonal} DBL:{item.armazon_puente}</div>}
+                                        {item.campo_visual_mm !== null && item.campo_visual_mm !== undefined && <div className="font-bold w-full mx-auto mt-0.5" style={{ color: '#4338ca' }}>Campo: {Number(item.campo_visual_mm)} mm</div>}
                                     </div>
                                 </td>
                                 <td className="text-right font-mono text-xs font-medium">

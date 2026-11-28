@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import { Search, X, ShoppingCart } from "lucide-react";
 import RecetaModal from "./RecetaModal";
+import { IVA_PORCENTAJE } from "@/lib/cuentas-bancarias";
 
 type ProductoSerializado = {
     id: number;
@@ -18,9 +19,8 @@ type ProductoSerializado = {
     cilindro_hasta: string | null;
     precio_base_usd: string;
     precio_ars?: string;
-    stock_actual: number | null;
-    imagen_url: string | null;
-    estado: boolean | null;
+    suma_max_pos?: string | null;
+    suma_max_neg?: string | null;
 };
 
 interface HeroProps {
@@ -232,7 +232,7 @@ export default function Hero({ productos }: HeroProps) {
                                     </div>
                                     <p className="text-[10px] text-gray-400 font-medium mt-0.5">precio base / par · sin impuestos</p>
                                     {p.precio_ars && (
-                                        <p className="text-[10px] text-gray-300 font-medium">Con impuestos: ${(Math.round(Number(p.precio_ars.replace(/\./g, '').replace(',', '.')) * 1.21)).toLocaleString('es-AR')}</p>
+                                        <p className="text-[10px] text-gray-300 font-medium">Con Factura A: ${(Math.round(Number(p.precio_ars.replace(/\./g, '').replace(',', '.')) * (1 + IVA_PORCENTAJE))).toLocaleString('es-AR')}</p>
                                     )}
                                 </div>
 

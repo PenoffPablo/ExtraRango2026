@@ -1,65 +1,60 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { verificarToken } from "@/lib/auth";
+import { parsearId } from "@/lib/validacion";
 
-export async function GET(req: Request, props: { params: Promise<{ id: string }> }) {
+/**
+ * GET /api/admin/pedidos/[id] — Detalle de un pedido (remito).
+ * Accesible para el ADMIN o el dueño del pedido; las notas internas solo las ve el ADMIN.
+ */
+export async function GET(_req: Request, props: { params: Promise<{ id: string }> }) {
     try {
-        const tokenPayload = await verificarToken(req);
-        if (!tokenPayload) {
+        const usuario = await verificarToken();
+        if (!usuario) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 });
         }
 
-        const params = await props.params;
-        const id = Number(params.id);
-        if (isNaN(id)) {
+        const id = parsearId((await props.params).id);
+        if (!id) {
             return NextResponse.json({ error: "ID de pedido inválido" }, { status: 400 });
         }
 
         const pedido = await db.pedidos.findUnique({
-            where: { id: id },
+            where: { id },
             include: {
                 usuarios: {
                     select: {
-                        id: true,
-                        nombre: true,
-                        apellido: true,
-                        email: true,
-                        telefono: true,
-                        cuil: true,
-                        calle: true,
-                        numeracion: true,
-                        departamento: true,
-                        localidad: true,
-                        codigo_postal: true,
-                        provincia: true,
-                        razon_social: true,
-                        condicion_fiscal: true,
-                    }
+                        id: true, nombre: true, apellido: true, email: true, telefono: true, cuil: true,
+                        calle: true, numeracion: true, departamento: true, localidad: true, codigo_postal: true,
+                        provincia: true, razon_social: true, condicion_fiscal: true,
+                    },
                 },
                 detalles_pedido: {
                     include: {
-                        productos: true,
+                        productos: { select: { id: true, nombre: true, codigo_sku: true, material: true, linea: true, indice_refraccion: true } },
                         detalles_pedido_tratamientos: {
-                            include: {
-                                tratamientos: true
-                            }
-                        }
-                    }
-                }
-            }
+                            include: { tratamientos: { select: { id: true, codigo: true, nombre: true, categoria: true } } },
+                        },
+                    },
+                },
+            },
         });
 
         if (!pedido) {
             return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
         }
 
-        // Control de Acceso: Sólo el administrador o el dueño del pedido pueden verlo
-        if (tokenPayload.rol !== "ADMIN" && pedido.usuario_id !== tokenPayload.id) {
+        if (usuario.rol !== "ADMIN" && pedido.usuario_id !== usuario.id) {
             return NextResponse.json({ error: "Acceso denegado a este pedido" }, { status: 403 });
         }
 
-        return NextResponse.json(pedido);
+        if (usuario.rol !== "ADMIN") {
+            const { notas_admin: _notasInternas, ...pedidoCliente } = pedido;
+            void _notasInternas;
+            return NextResponse.json(pedidoCliente);
+        }
 
+        return NextResponse.json(pedido);
     } catch (error) {
         console.error("ERROR_REMITO:", error);
         return NextResponse.json({ error: "Error interno al recuperar el pedido" }, { status: 500 });

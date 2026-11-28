@@ -1,69 +1,61 @@
 import db from "@/lib/db";
-import { jwtVerify, SignJWT } from "jose";
 import { cookies } from "next/headers";
+import {
+    COOKIE_SESION,
+    DURACION_SESION_SEGUNDOS,
+    firmarToken,
+    verificarFirmaToken,
+} from "@/lib/jwt";
 
-// 1. Validación estricta de seguridad (Existencia y Entropía)
-const JWT_SECRET_VAR = process.env.JWT_SECRET || (process.env.NODE_ENV !== "production" ? "extrarango_dev_fallback_secret_key_at_least_32_chars" : "");
-if (!JWT_SECRET_VAR || JWT_SECRET_VAR.length < 32) {
-    if (process.env.NODE_ENV === "production") {
-        throw new Error("FALTA CONFIGURACIÓN CRÍTICA: La variable de entorno JWT_SECRET no está definida o es insegura (mínimo 32 caracteres).");
-    }
+export interface UsuarioSesion {
+    id: number;
+    rol: string;
 }
 
-const SECRET = new TextEncoder().encode(JWT_SECRET_VAR || "extrarango_dev_fallback_secret_key_at_least_32_chars");
-
-export async function crearToken(payload: { id: number; rol: string }) {
-    const token = await new SignJWT(payload)
-        .setProtectedHeader({ alg: "HS256" })
-        .setIssuedAt()
-        // 2. Expiración de 7 días adaptada a UX B2B (Sin sistema de Refresh Tokens)
-        .setExpirationTime("7d")
-        .sign(SECRET);
-    return token;
+export async function crearToken(payload: { id: number; rol: string; tokenVersion: number }) {
+    return firmarToken({ id: payload.id, rol: payload.rol, tv: payload.tokenVersion });
 }
 
-export async function verificarToken(_req?: Request) {
-    // Lectura nativa de cookies en Next.js (App Router)
+/** Guarda el JWT en la cookie HttpOnly de sesión. */
+export async function guardarCookieSesion(token: string) {
     const cookieStore = await cookies();
-    const token = cookieStore.get("auth_token")?.value;
+    cookieStore.set(COOKIE_SESION, token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+        path: "/",
+        maxAge: DURACION_SESION_SEGUNDOS,
+    });
+}
 
+/**
+ * Lee la cookie de sesión y confirma contra la BD que el usuario existe, sigue activo
+ * y que el token no fue revocado (token_version). El rol devuelto es siempre el de la BD.
+ */
+export async function verificarToken(): Promise<UsuarioSesion | null> {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(COOKIE_SESION)?.value;
     if (!token) return null;
 
-    try {
-        const { payload } = await jwtVerify(token, SECRET);
-        const userPayload = payload as { id: number; rol: string };
+    const payload = await verificarFirmaToken(token);
+    if (!payload) return null;
 
-        // Confirmar que el usuario existe y sigue activo
-        const usuario = await db.usuarios.findUnique({
-            where: { id: userPayload.id },
-            select: { id: true, rol: true, activo: true }
-        });
-
-        if (!usuario || usuario.activo === false) {
-            return null;
-        }
-
-        return { id: usuario.id, rol: usuario.rol || userPayload.rol };
-    } catch {
-        return null;
-    }
-}
-
-export async function verificarAdmin(req?: Request) {
-    const payload = await verificarToken(req);
-    
-    // Si el JWT es inválido, manipulado, expirado o el usuario está inactivo, cortamos acá
-    if (!payload || payload.rol !== "ADMIN") return null;
-
-    // Confirmar en BD que el administrador sigue activo y con rol ADMIN
+    // Un error de BD se propaga (el handler responde 500): no debe confundirse con "sin sesión",
+    // porque la UI borraría la sesión local ante un 401.
     const usuario = await db.usuarios.findUnique({
         where: { id: payload.id },
-        select: { id: true, rol: true, activo: true, nombre: true, email: true }
+        select: { id: true, rol: true, activo: true, token_version: true },
     });
 
-    if (usuario && usuario.rol === "ADMIN" && usuario.activo !== false) {
-        return usuario;
-    }
+    if (!usuario || usuario.activo === false) return null;
+    if (usuario.token_version !== payload.tv) return null;
 
-    return null;
+    return { id: usuario.id, rol: usuario.rol ?? "CLIENTE" };
+}
+
+/** Igual que verificarToken pero exige rol ADMIN en la BD. */
+export async function verificarAdmin(): Promise<UsuarioSesion | null> {
+    const usuario = await verificarToken();
+    if (!usuario || usuario.rol !== "ADMIN") return null;
+    return usuario;
 }

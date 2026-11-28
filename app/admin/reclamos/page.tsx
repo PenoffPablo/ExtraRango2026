@@ -1,7 +1,8 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, X, MessageSquare, Clock, CheckCircle, XCircle, Package, Send, Filter } from "lucide-react";
+import { AlertTriangle, X, MessageSquare, Send, Filter } from "lucide-react";
+import { mensajeError, type ReclamoApi } from "@/lib/tipos-api";
 
 const ESTADO_COLORS: Record<string, string> = {
     ABIERTO: "bg-amber-100 text-amber-700",
@@ -20,35 +21,31 @@ const TIPOS_LABEL: Record<string, string> = {
 
 export default function AdminReclamosPage() {
     const router = useRouter();
-    const [reclamos, setReclamos] = useState<any[]>([]);
+    const [reclamos, setReclamos] = useState<ReclamoApi[]>([]);
     const [loading, setLoading] = useState(true);
-    const [selectedReclamo, setSelectedReclamo] = useState<any>(null);
+    const [selectedReclamo, setSelectedReclamo] = useState<ReclamoApi | null>(null);
     const [respuesta, setRespuesta] = useState("");
     const [nuevoEstado, setNuevoEstado] = useState("");
     const [procesando, setProcesando] = useState(false);
     const [filtroEstado, setFiltroEstado] = useState("TODOS");
 
-    const cargarReclamos = () => {
+    // El acceso lo controlan proxy.ts y la API (rol ADMIN en BD); un 401 devuelve al inicio.
+    const cargarReclamos = useCallback(() => {
         fetch("/api/admin/reclamos")
             .then(res => {
                 if (res.status === 401) { router.replace("/"); return null; }
-                return res.json();
+                return res.json() as Promise<ReclamoApi[]>;
             })
             .then(data => {
                 if (data && Array.isArray(data)) setReclamos(data);
                 setLoading(false);
             })
             .catch(() => setLoading(false));
-    };
+    }, [router]);
 
     useEffect(() => {
-        const user = JSON.parse(localStorage.getItem("usuario_extrarango") || "{}");
-        if (user.rol !== "ADMIN") {
-            router.replace("/");
-            return;
-        }
         cargarReclamos();
-    }, [router]);
+    }, [cargarReclamos]);
 
     const handleResponder = async () => {
         if (!selectedReclamo || !nuevoEstado) return;
@@ -72,8 +69,7 @@ export default function AdminReclamosPage() {
                 setNuevoEstado("");
                 cargarReclamos();
             } else {
-                const data = await res.json();
-                alert("❌ Error: " + (data.error || "No se pudo actualizar"));
+                alert("❌ Error: " + await mensajeError(res, "No se pudo actualizar"));
             }
         } catch {
             alert("Error de conexión");
@@ -127,8 +123,8 @@ export default function AdminReclamosPage() {
                             <div key={r.id} className="grid grid-cols-1 md:grid-cols-12 py-4 px-6 items-center hover:bg-blue-50/20 transition-colors gap-3 md:gap-0">
                                 <div className="col-span-1 font-mono font-bold text-[#1F4E79]">#{r.id}</div>
                                 <div className="col-span-3">
-                                    <p className="font-bold text-gray-800 text-sm">{r.usuarios.nombre} {r.usuarios.apellido}</p>
-                                    <p className="text-[10px] text-gray-400">{r.usuarios.email}</p>
+                                    <p className="font-bold text-gray-800 text-sm">{r.usuarios?.nombre} {r.usuarios?.apellido}</p>
+                                    <p className="text-[10px] text-gray-400">{r.usuarios?.email}</p>
                                 </div>
                                 <div className="col-span-2 text-xs font-bold text-gray-600">{TIPOS_LABEL[r.tipo] || r.tipo}</div>
                                 <div className="col-span-2 text-xs text-gray-500">
@@ -164,7 +160,7 @@ export default function AdminReclamosPage() {
                                     Reclamo #{selectedReclamo.id}
                                 </h3>
                                 <p className="text-white/70 text-sm mt-1">
-                                    {selectedReclamo.usuarios.nombre} {selectedReclamo.usuarios.apellido} · Pedido #{selectedReclamo.pedido_id}
+                                    {selectedReclamo.usuarios?.nombre} {selectedReclamo.usuarios?.apellido} · Pedido #{selectedReclamo.pedido_id}
                                 </p>
                             </div>
                             <button onClick={() => setSelectedReclamo(null)} className="bg-white/10 p-2 rounded-full hover:bg-white/20">

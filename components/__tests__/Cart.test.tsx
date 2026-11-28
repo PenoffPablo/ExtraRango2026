@@ -33,7 +33,7 @@ describe('Cart Component (Checkout Action)', () => {
     fireEvent.click(facturaA!);
 
     // Should still be disabled because shipping method is not selected
-    let reviewButton = screen.getByText(/REVISAR PEDIDO/i).closest('button');
+    const reviewButton = screen.getByText(/REVISAR PEDIDO/i).closest('button');
     expect(reviewButton).toBeDisabled();
 
     // Select OCA

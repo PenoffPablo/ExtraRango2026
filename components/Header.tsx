@@ -11,106 +11,81 @@ import CheckoutAction from "./Cart";
 import SuccessModal from "./SuccessModal";
 import CheckoutConfirmModal from "./CheckoutConfirmModal";
 import type { TipoComprobante } from "@/lib/cuentas-bancarias";
+import {
+    guardarCarrito, guardarUsuarioLocal, leerUsuarioLocal, totalUsdItem, useCarrito, useUsuarioLocal, vaciarCarrito,
+    EVENTO_USUARIO,
+} from "@/lib/carrito";
+
+interface DetallePedidoExitoso {
+    pedidoId: number | string;
+    tipoComprobante?: TipoComprobante;
+    totalArs?: number;
+    montoIvaArs?: number;
+    comprobanteTransferencia?: string;
+}
+
+interface DetalleCheckoutPreview {
+    tipoComprobante: TipoComprobante;
+    metodoEnvio: string;
+}
+
+const signo = (n: number | null | undefined) => (n === null || n === undefined ? "" : n >= 0 ? `+${n}` : `${n}`);
 
 export default function Header() {
     const router = useRouter();
+    const cartItems = useCarrito();
+    const usuario = useUsuarioLocal();
     const [scrolled, setScrolled] = useState(false);
-    const [cotizacion, setCotizacion] = useState<number>(1200);
-    const [usuario, setUsuario] = useState<any>(null);
+    const [cotizacion, setCotizacion] = useState<number | null>(null);
     const [isProfileOpen, setIsProfileOpen] = useState(false);
     const [isCartOpen, setIsCartOpen] = useState(false);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-    const [cartItems, setCartItems] = useState<any[]>([]);
-    const [showSuccess, setShowSuccess] = useState(false);
-    const [lastOrderId, setLastOrderId] = useState("");
-    const [lastTipoComprobante, setLastTipoComprobante] = useState<string | undefined>(undefined);
-    const [lastTotalArs, setLastTotalArs] = useState<number | undefined>(undefined);
-    const [lastMontoIvaArs, setLastMontoIvaArs] = useState<number | undefined>(undefined);
-    const [lastComprobanteTransferencia, setLastComprobanteTransferencia] = useState<string | undefined>(undefined);
-    const [showCheckoutConfirm, setShowCheckoutConfirm] = useState(false);
-    const [checkoutTipoComprobante, setCheckoutTipoComprobante] = useState<TipoComprobante>("REMITO");
-    const [checkoutMetodoEnvio, setCheckoutMetodoEnvio] = useState<string>("");
+    const [pedidoExitoso, setPedidoExitoso] = useState<DetallePedidoExitoso | null>(null);
+    const [checkout, setCheckout] = useState<DetalleCheckoutPreview | null>(null);
 
     const totalItems = cartItems.reduce((acc, item) => acc + (item.cantidad || item.quantity || 1), 0);
-    const totalAmount = cartItems.reduce((acc, item) => {
-        if (item.totalUsd) return acc + (item.totalUsd * cotizacion);
-        return acc + ((item.precio || 0) * (item.quantity || 1) * cotizacion);
-    }, 0);
-
-    const updateCart = () => {
-        const storedCart = JSON.parse(localStorage.getItem("cart_extrarango") || "[]");
-        setCartItems(storedCart);
-    };
+    const totalAmount = cotizacion ? cartItems.reduce((acc, item) => acc + totalUsdItem(item) * cotizacion, 0) : null;
+    const cotizacionTexto = cotizacion ? `$${cotizacion.toLocaleString("es-AR")}` : "No disponible";
 
     const handleRemoveItem = (cartItemId: string | number) => {
-        const updatedCart = cartItems.filter(item => (item.cartItemId || item.id) !== cartItemId);
-        localStorage.setItem("cart_extrarango", JSON.stringify(updatedCart));
-        window.dispatchEvent(new Event("cartUpdated"));
+        guardarCarrito(cartItems.filter(item => (item.cartItemId || item.id) !== cartItemId));
     };
 
     useEffect(() => {
         const handleScroll = () => setScrolled(window.scrollY > 20);
         window.addEventListener("scroll", handleScroll);
 
-        async function fetchCotizacion() {
-            try {
-                const res = await fetch("/api/dolar");
-                const data = await res.json();
-                if (data.valor) setCotizacion(data.valor);
-            } catch (error) {
-                console.error("Error obteniendo cotización:", error);
-            }
-        }
-        fetchCotizacion();
+        fetch("/api/dolar")
+            .then(res => res.json())
+            .then(data => setCotizacion(Number(data?.valor) > 0 ? Number(data.valor) : null))
+            .catch(() => setCotizacion(null));
 
-        const checkUser = () => {
-            const storedUser = localStorage.getItem("usuario_extrarango");
-            if (storedUser) {
-                setUsuario(JSON.parse(storedUser));
-                // Verificación silenciosa contra el servidor: si la cookie caducó, se purga localStorage
-                fetch("/api/auth/me")
-                    .then(res => {
-                        if (!res.ok) {
-                            localStorage.removeItem("usuario_extrarango");
-                            setUsuario(null);
-                        }
-                    })
-                    .catch(() => {});
-            } else {
-                setUsuario(null);
-            }
+        // Verificación silenciosa contra el servidor: si la cookie caducó o fue revocada, se purga localStorage
+        const verificarSesion = () => {
+            if (!leerUsuarioLocal()) return;
+            fetch("/api/auth/me")
+                .then(res => { if (res.status === 401) guardarUsuarioLocal(null); })
+                .catch(() => {});
         };
+        verificarSesion();
 
-        checkUser();
-        updateCart();
-
-        const handleOrderSuccess = (e: any) => {
-            setLastOrderId(e.detail.pedidoId);
-            setLastTipoComprobante(e.detail.tipoComprobante);
-            setLastTotalArs(e.detail.totalArs);
-            setLastMontoIvaArs(e.detail.montoIvaArs);
-            setLastComprobanteTransferencia(e.detail.comprobanteTransferencia);
-            setShowSuccess(true);
+        const handleOrderSuccess = (e: Event) => {
+            setPedidoExitoso((e as CustomEvent<DetallePedidoExitoso>).detail);
             setIsCartOpen(false);
-            setShowCheckoutConfirm(false);
+            setCheckout(null);
         };
-
-        const handleCheckoutPreview = (e: any) => {
-            setCheckoutTipoComprobante(e.detail.tipoComprobante);
-            setCheckoutMetodoEnvio(e.detail.metodoEnvio);
+        const handleCheckoutPreview = (e: Event) => {
+            setCheckout((e as CustomEvent<DetalleCheckoutPreview>).detail);
             setIsCartOpen(false);
-            setShowCheckoutConfirm(true);
         };
 
-        window.addEventListener("userLogin", checkUser);
-        window.addEventListener("cartUpdated", updateCart);
+        window.addEventListener(EVENTO_USUARIO, verificarSesion);
         window.addEventListener("orderSuccess", handleOrderSuccess);
         window.addEventListener("checkoutPreview", handleCheckoutPreview);
 
         return () => {
             window.removeEventListener("scroll", handleScroll);
-            window.removeEventListener("userLogin", checkUser);
-            window.removeEventListener("cartUpdated", updateCart);
+            window.removeEventListener(EVENTO_USUARIO, verificarSesion);
             window.removeEventListener("orderSuccess", handleOrderSuccess);
             window.removeEventListener("checkoutPreview", handleCheckoutPreview);
         };
@@ -118,11 +93,8 @@ export default function Header() {
 
     const handleLogout = async () => {
         await fetch("/api/auth/logout", { method: "POST" });
-        localStorage.removeItem("usuario_extrarango");
-        localStorage.removeItem("cart_extrarango");
-        setUsuario(null);
-        window.dispatchEvent(new Event("userLogin"));
-        window.dispatchEvent(new Event("cartUpdated"));
+        guardarUsuarioLocal(null);
+        vaciarCarrito();
         router.push("/login");
         setIsProfileOpen(false);
         setIsMobileMenuOpen(false);
@@ -130,7 +102,6 @@ export default function Header() {
 
     const headerStyles = scrolled ? "bg-[#1F4E79] py-3 shadow-lg" : "bg-white py-4 md:py-6 border-b border-gray-100";
     const textPrimary = scrolled ? "text-white" : "text-[#1F4E79]";
-    const inputStyles = scrolled ? "bg-white/10 border-white/20 text-white placeholder:text-white/50 focus:bg-white/20" : "bg-gray-100 border-gray-200 text-[#1F4E79] placeholder:text-gray-400 focus:bg-white";
 
     return (
         <header className={`fixed top-0 w-full z-50 transition-all duration-300 ${headerStyles}`}>
@@ -145,11 +116,6 @@ export default function Header() {
                     </Link>
                 </div>
 
-                {/* BUSCADOR DESKTOP 
-                <div className="hidden md:flex flex-1 max-w-2xl relative mx-4">
-                    <Search className={`absolute left-4 top-1/2 -translate-y-1/2 transition-colors ${scrolled ? "text-white/70" : "text-[#1F4E79]"}`} size={18} />
-                    <input type="text" placeholder="Buscar por material, índice o línea..." className={`w-full border rounded-xl py-2.5 pl-12 pr-4 text-sm outline-none transition-all ${inputStyles}`} />
-                </div>*/}
 
                 {/* ICONOS DERECHA */}
                 <div className="flex items-center gap-3 lg:gap-6 shrink-0">
@@ -158,7 +124,7 @@ export default function Header() {
                         <span className={`text-[10px] uppercase font-bold tracking-widest ${scrolled ? "text-white/60" : "text-zinc-500"}`}>Dólar Ref.</span>
                         <div className={`flex items-center gap-1 font-mono font-bold ${scrolled ? "text-emerald-300" : "text-emerald-600"}`}>
                             <CircleDollarSign size={14} />
-                            <span>${cotizacion.toLocaleString('es-AR')}</span>
+                            <span>{cotizacionTexto}</span>
                         </div>
                     </div>
 
@@ -176,7 +142,7 @@ export default function Header() {
                                 <div className="p-5">
                                     <h3 className="font-black border-b pb-3 mb-4 text-sm flex justify-between items-center">
                                         <span className="uppercase tracking-wide text-[#1F4E79]">Tu Pedido</span>
-                                        <span className="text-[10px] text-gray-400 font-medium bg-gray-50 px-2.5 py-1 rounded-lg">USD ref: ${cotizacion}</span>
+                                        <span className="text-[10px] text-gray-400 font-medium bg-gray-50 px-2.5 py-1 rounded-lg">USD ref: {cotizacionTexto}</span>
                                     </h3>
                                     {cartItems.length === 0 ? (
                                         <p className="text-sm text-gray-500 text-center py-6">El carrito está vacío</p>
@@ -184,9 +150,7 @@ export default function Header() {
                                         <div className="max-h-[360px] overflow-y-auto space-y-3 pr-1">
                                             {cartItems.map((item, idx) => {
                                                 const itemKey = item.cartItemId || item.id || idx;
-                                                const itemTotal = item.totalUsd
-                                                    ? item.totalUsd * cotizacion
-                                                    : (item.precio || 0) * (item.quantity || 1) * cotizacion;
+                                                const itemTotal = cotizacion ? totalUsdItem(item) * cotizacion : null;
                                                 return (
                                                     <div key={itemKey} className="flex justify-between items-start text-sm group border-b border-gray-100 pb-3 last:border-0 last:pb-0">
                                                         <div className="flex-1 min-w-0 pr-3">
@@ -201,22 +165,22 @@ export default function Header() {
                                                                 {item.ojo === "AMBOS" && item.esferaOD !== undefined ? (
                                                                     <div className="w-full flex flex-col gap-0.5 mt-1">
                                                                         <span className="text-[10px] font-medium text-gray-400">
-                                                                            <span className="font-bold text-blue-500">OD:</span> ESF:{item.esferaOD >= 0 ? `+${item.esferaOD}` : item.esferaOD} CIL:{item.cilindroOD >= 0 ? `+${item.cilindroOD}` : item.cilindroOD}{item.adicionOD ? ` ADD:+${item.adicionOD}` : ''}
+                                                                            <span className="font-bold text-blue-500">OD:</span> ESF:{signo(item.esferaOD)} CIL:{signo(item.cilindroOD)}{item.adicionOD ? ` ADD:+${item.adicionOD}` : ''}
                                                                         </span>
                                                                         <span className="text-[10px] font-medium text-gray-400">
-                                                                            <span className="font-bold text-emerald-500">OI:</span> ESF:{item.esferaOI >= 0 ? `+${item.esferaOI}` : item.esferaOI} CIL:{item.cilindroOI >= 0 ? `+${item.cilindroOI}` : item.cilindroOI}{item.adicionOI ? ` ADD:+${item.adicionOI}` : ''}
+                                                                            <span className="font-bold text-emerald-500">OI:</span> ESF:{signo(item.esferaOI)} CIL:{signo(item.cilindroOI)}{item.adicionOI ? ` ADD:+${item.adicionOI}` : ''}
                                                                         </span>
                                                                     </div>
                                                                 ) : (
                                                                     <>
                                                                         {item.esfera !== undefined && item.esfera !== null && (
                                                                             <span className="text-[10px] font-medium text-gray-400">
-                                                                                ESF:{item.esfera >= 0 ? `+${item.esfera}` : item.esfera}
+                                                                                ESF:{signo(item.esfera)}
                                                                             </span>
                                                                         )}
                                                                         {item.cilindro !== undefined && item.cilindro !== null && (
                                                                             <span className="text-[10px] font-medium text-gray-400">
-                                                                                CIL:{item.cilindro >= 0 ? `+${item.cilindro}` : item.cilindro}
+                                                                                CIL:{signo(item.cilindro)}
                                                                             </span>
                                                                         )}
                                                                         {item.adicion !== undefined && item.adicion !== null && (
@@ -235,7 +199,7 @@ export default function Header() {
                                                         </div>
                                                         <div className="flex flex-col items-end gap-1.5 shrink-0">
                                                             <span className="font-black text-[#00D1C1] text-sm">
-                                                                ${itemTotal.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                                {itemTotal !== null ? `$${itemTotal.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—"}
                                                             </span>
                                                             <button onClick={() => handleRemoveItem(itemKey)} className="text-gray-300 hover:text-red-500 transition-colors p-1">
                                                                 <Trash2 size={14} />
@@ -248,11 +212,11 @@ export default function Header() {
                                                 <div className="flex justify-between items-center mb-4">
                                                     <span className="text-sm font-bold text-gray-600 uppercase">Total Estimado:</span>
                                                     <span className="text-2xl font-black text-[#1F4E79]">
-                                                        ${totalAmount.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                        {totalAmount !== null ? `$${totalAmount.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—"}
                                                     </span>
                                                 </div>
                                                 <CheckoutAction />
-                                                <p className="text-[9px] text-gray-400 text-center mt-2">Precios sin impuestos. Pago anticipado (24hs): 10% dto.</p>
+                                                <p className="text-[9px] text-gray-400 text-center mt-2">Precios sin impuestos. Pago anticipado (24hs): 10% dto. El envío se abona al recibir.</p>
                                             </div>
                                         </div>
                                     )}
@@ -338,7 +302,7 @@ export default function Header() {
                         <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider">Cotización Dólar</span>
                         <div className="flex items-center gap-1 font-mono font-bold text-emerald-600">
                             <CircleDollarSign size={16} />
-                            <span>${cotizacion.toLocaleString('es-AR')}</span>
+                            <span>{cotizacionTexto}</span>
                         </div>
                     </div>
 
@@ -415,22 +379,22 @@ export default function Header() {
                 </div>
             )}
 
-            {showCheckoutConfirm && (
+            {checkout && (
                 <CheckoutConfirmModal
-                    tipoComprobante={checkoutTipoComprobante}
-                    metodoEnvio={checkoutMetodoEnvio}
-                    onClose={() => setShowCheckoutConfirm(false)}
+                    tipoComprobante={checkout.tipoComprobante}
+                    metodoEnvio={checkout.metodoEnvio}
+                    onClose={() => setCheckout(null)}
                 />
             )}
 
-            {showSuccess && (
+            {pedidoExitoso && (
                 <SuccessModal
-                    pedidoId={lastOrderId}
-                    tipoComprobante={lastTipoComprobante as any}
-                    totalArs={lastTotalArs}
-                    montoIvaArs={lastMontoIvaArs}
-                    comprobanteTransferencia={lastComprobanteTransferencia}
-                    onClose={() => setShowSuccess(false)}
+                    pedidoId={String(pedidoExitoso.pedidoId)}
+                    tipoComprobante={pedidoExitoso.tipoComprobante}
+                    totalArs={pedidoExitoso.totalArs}
+                    montoIvaArs={pedidoExitoso.montoIvaArs}
+                    comprobanteTransferencia={pedidoExitoso.comprobanteTransferencia}
+                    onClose={() => setPedidoExitoso(null)}
                 />
             )}
         </header>

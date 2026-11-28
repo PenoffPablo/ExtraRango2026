@@ -1,70 +1,63 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
-import bcrypt from "bcryptjs";
-import { crearToken } from "@/lib/auth";
-import { cookies } from "next/headers";
-import { z } from "zod";
+import { crearToken, guardarCookieSesion } from "@/lib/auth";
+import { verificarPassword } from "@/lib/passwords";
+import { consumirIntento, LIMITES, obtenerIp, reiniciarIntentos } from "@/lib/rate-limit";
+import { leerJson, primerError, z } from "@/lib/validacion";
 
 const loginSchema = z.object({
     email: z.string({ message: "El email es obligatorio" })
-        .email("Formato de correo electrónico inválido")
-        .max(150)
-        .transform(val => val.trim().toLowerCase()),
+        .trim()
+        .toLowerCase()
+        .pipe(z.email("Formato de correo electrónico inválido").max(150)),
     password: z.string({ message: "La contraseña es obligatoria" })
         .min(1, "Debes ingresar tu contraseña")
-        .max(100, "La contraseña no puede exceder 100 caracteres")
+        .max(100, "La contraseña no puede exceder 100 caracteres"),
 });
+
+function demasiadosIntentos(segundos: number) {
+    return NextResponse.json(
+        { error: `Demasiados intentos de inicio de sesión. Esperá ${Math.ceil(segundos / 60)} minuto(s) e intentá de nuevo.` },
+        { status: 429, headers: { "Retry-After": String(segundos) } }
+    );
+}
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
+        const ip = obtenerIp(request);
+        const porIp = consumirIntento(`login-ip:${ip}`, LIMITES.LOGIN_POR_IP.max, LIMITES.LOGIN_POR_IP.ventanaMs);
+        if (!porIp.permitido) return demasiadosIntentos(porIp.reintentarEn);
 
-        // 1. Validación de esquema
-        const parsed = loginSchema.safeParse(body);
+        const parsed = loginSchema.safeParse(await leerJson(request));
         if (!parsed.success) {
-            return NextResponse.json({ 
-                error: parsed.error.issues[0]?.message || "Datos de acceso inválidos" 
-            }, { status: 400 });
+            return NextResponse.json({ error: primerError(parsed.error, "Datos de acceso inválidos") }, { status: 400 });
         }
-
         const { email, password } = parsed.data;
 
-        // 2. Buscar si el email existe
-        const user = await db.usuarios.findUnique({
-            where: { email }
-        });
+        const claveEmail = `login-email:${email}`;
+        const porEmail = consumirIntento(claveEmail, LIMITES.LOGIN_POR_EMAIL.max, LIMITES.LOGIN_POR_EMAIL.ventanaMs);
+        if (!porEmail.permitido) return demasiadosIntentos(porEmail.reintentarEn);
 
-        // 3. Mitigación de enumeración de usuarios y comprobación de contraseña
-        const passwordMatch = user ? await bcrypt.compare(password, user.password_hash) : false;
+        const user = await db.usuarios.findUnique({ where: { email } });
+        const passwordOk = await verificarPassword(password, user?.password_hash);
 
-        if (!user || !passwordMatch) {
+        if (!user || !passwordOk) {
             return NextResponse.json({ error: "Correo o contraseña incorrectos" }, { status: 401 });
         }
 
-        // 4. Comprobar que la cuenta no esté desactivada
         if (user.activo === false) {
-            return NextResponse.json({ 
-                error: "Esta cuenta se encuentra suspendida o dada de baja. Comunícate con el administrador." 
+            return NextResponse.json({
+                error: "Esta cuenta se encuentra suspendida o dada de baja. Comunícate con el administrador."
             }, { status: 403 });
         }
 
-        // 5. Generar JWT
-        const token = await crearToken({ id: user.id, rol: user.rol || "CLIENTE" });
-        
-        // 6. Guardar token en cookie HttpOnly
-        const cookieStore = await cookies();
-        cookieStore.set("auth_token", token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === "production",
-            sameSite: "strict",
-            path: "/",
-            maxAge: 60 * 60 * 24 * 7 // 7 días
-        });
+        reiniciarIntentos(claveEmail);
+        const token = await crearToken({ id: user.id, rol: user.rol || "CLIENTE", tokenVersion: user.token_version });
+        await guardarCookieSesion(token);
 
-        const { password_hash: _, ...userWithoutPass } = user;
-
-        return NextResponse.json(userWithoutPass);
-
+        const { password_hash: _hash, token_version: _version, ...usuarioPublico } = user;
+        void _hash; void _version;
+        return NextResponse.json(usuarioPublico);
     } catch (error) {
         console.error("Error en login:", error);
         return NextResponse.json({ error: "Error interno al iniciar sesión" }, { status: 500 });

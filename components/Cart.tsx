@@ -1,8 +1,9 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Receipt, ArrowRight } from "lucide-react";
 import { IVA_PORCENTAJE } from "@/lib/cuentas-bancarias";
+import { leerCarrito, leerUsuarioLocal } from "@/lib/carrito";
 
 export default function CheckoutAction() {
     const router = useRouter();
@@ -20,17 +21,13 @@ export default function CheckoutAction() {
             return;
         }
 
-        const storedUser = localStorage.getItem("usuario_extrarango");
-        if (!storedUser) {
+        if (!leerUsuarioLocal()) {
             alert("Debes iniciar sesión para confirmar el pedido.");
             router.push("/login");
             return;
         }
 
-        const cartJson = localStorage.getItem("cart_extrarango");
-        const cartItems = cartJson ? JSON.parse(cartJson) : [];
-
-        if (cartItems.length === 0) {
+        if (leerCarrito().length === 0) {
             alert("El carrito está vacío");
             return;
         }

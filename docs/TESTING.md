@@ -1,43 +1,63 @@
 # Arsenal de Testing: Guía de Mantenimiento
 
-ExtraRango utiliza una suite de pruebas automatizadas para garantizar que los cambios en el código no rompan la lógica de cotización o las validaciones ópticas.
+ExtraRango tiene dos tipos de pruebas automatizadas:
+- **Unitarias y de API/componentes** con Vitest, en `components/__tests__/`.
+- **E2E** con Playwright, en `e2e/`.
 
 ## Stack de Testing
-- **Vitest**: Motor de ejecución de pruebas veloz y compatible con Vite.
-- **React Testing Library**: Para simular interacciones de usuario en el DOM.
-- **JSDOM**: Entorno de navegador simulado.
 
-## Cómo ejecutar los tests
+- **Vitest 4**: configurado en `vitest.config.ts` con entorno `jsdom`, `globals: true` y setup en `vitest.setup.ts`.
+- **React Testing Library** (`@testing-library/react`): simula interacciones de usuario en el DOM.
+- **Playwright**: E2E en Chromium (`playwright.config.ts`).
 
-### 1. Ejecución completa
-Para correr todos los tests y ver un resumen rápido:
-`npm test`
+## Comandos
 
-### 2. Modo Watch (Desarrollo)
-Para que los tests se ejecuten automáticamente al guardar un archivo:
-`npx vitest`
-
-### 3. Reporte de Cobertura
-`npx vitest run --coverage`
+| Comando | Uso |
+| :--- | :--- |
+| `npx vitest run` | Una sola pasada. Usar en verificaciones. |
+| `npm test` / `npx vitest` | Modo watch (el script `test` es `vitest`). |
+| `npx playwright test` | E2E. Levanta `npm run dev` en `http://localhost:3000` (reutiliza el servidor si ya está corriendo, fuera de CI). Requiere BD y `.env`. |
+| `npx vitest run --coverage` | **No funciona** en el estado actual: `@vitest/coverage-v8` no está en `devDependencies`. Hay que instalarlo antes. |
 
 ## Estructura de los Tests
-Los tests se encuentran en `components/__tests__`. El archivo principal es `RecetaModal.test.tsx`.
 
-### Qué se evalúa actualmente:
-- **Cálculo de Precios por Ojo**: Verifica que un solo ojo cueste el 50% del par.
-- **Exclusión Mutua**: Confirma que tratamientos de la misma categoría no se puedan duplicar.
-- **Compatibilidad de Materiales**: Asegura que recargos como "Antiparras" solo se muestren para Poly.
-- **Validación de Potencia Meridional**: Prueba combinaciones de ESF+CIL que deberían fallar.
-- **Captura de Prisma y Medidas**: Verifica que el objeto final que se envía al carrito contenga los nuevos campos extendidos.
+| Archivo | Cubre |
+| :--- | :--- |
+| `SecurityAndBusinessRules.test.ts` | Motor óptico (`lib/optical-engine.ts`): rangos, eje obligatorio con cilindro, fail-closed sin rangos, potencia meridional, ADD, prisma, campo visual, transposición, compatibilidad y selección de tratamientos, Sport Design, precios. Fiscal (`lib/cuentas-bancarias.ts`): totales con IVA, descuento y borde de 24 h, saldo, comprobante. Contraseñas y máquina de estados. |
+| `PedidosRoute.test.ts` | `POST /api/pedidos`: desdoblamiento por ojo, 401/400/429/503, IVA, precios del cliente ignorados, validación de tratamientos, snapshot y campo visual, redondeo, notas falsificadas, errores sin detalles internos, idempotencia. |
+| `PagosRoute.test.ts` | `POST/GET /api/admin/pagos`: autorización, validación, descuento del 10% (bordes de 24 h), transacción, pedidos cancelados. |
+| `GetDollar.test.ts` | `getDollarRate`: caché horaria, refresco, máximo de 24 h y kill switch (`null`). |
+| `AdminProductosRoute.test.ts` | `GET /api/admin/productos` (límites en 0 y null). |
+| `RutasSeguridad.test.ts` | Estados del pedido (admin), notas internas ocultas, cancelación, comprobante, perfil (contraseña actual, actualización parcial), límite de login, rangos obligatorios de productos, CP numérico, vista previa del checkout, secreto JWT. |
+| `RevisionSeguridad.test.ts` | Revocación por `token_version` (incluido JWT sin `tv`), rol tomado de la BD, errores de BD propagados, mensajes `primerError`, `obtenerIp`, límite de registro, orden de la transacción de pagos (UPDATE antes de INSERT, 409 si se canceló), PATCH de rango, cabeceras CSP. |
+| `RecetaModal.test.tsx` | UI de configuración de receta: cálculo por ojo, exclusión mutua, potencia meridional, valores no numéricos, prisma y medidas de armazón. |
+| `Cart.test.tsx` | Carrito y acción de checkout. |
+| `CheckoutFlow.test.tsx` | Modal de confirmación de checkout (`CheckoutConfirmModal`), integración. |
+| `e2e/checkout.spec.ts` | E2E: registro → configuración → carrito → pedido. |
 
-## Guía para añadir nuevos tests
+Los tests de API mockean las dependencias con `vi.mock` (`@/lib/db`, `@/lib/auth`, `@/lib/getDollar`), así que no necesitan una BD real.
 
-Si añades una nueva regla de negocio (ej. un nuevo descuento por cantidad), sigue estos pasos:
-1. Abre `RecetaModal.test.tsx`.
-2. Añade un nuevo bloque `it('debe calcular...', async () => { ... })`.
-3. Utiliza la función auxiliar `matchNumber` para validar precios de forma independiente al formato de moneda local.
-4. Ejecuta `npm test` para confirmar la integridad.
+Estado de la última pasada registrada (2026-11-27): **211 pasan, 0 `it.fails`, 0 `it.todo`**. Confirmar con `npx vitest run`.
 
-## Pruebas de Sistema (Browser Agent)
-Además de los tests unitarios, periódicamente se realizan sesiones de "Arsenal Testing" mediante un agente de navegación que verifica el flujo completo:
-1. Selección de Producto -> 2. Configuración en Modal -> 3. Persistencia en Carrito -> 4. Creación de Pedido en Base de Datos.
+Los tests que usan el limitador de frecuencia llaman a `_reiniciarTodo()` de `lib/rate-limit.ts` en `beforeEach`.
+
+## Convención para bugs conocidos
+
+Un bug conocido se documenta en el propio test, sin que la suite falle:
+
+1. Se escribe con `it.fails(...)` y un comentario `// BUG conocido: ver auditoría`. El test pasa mientras el bug exista.
+2. Cuando se corrige el bug, el `it.fails` empieza a fallar. En ese mismo cambio se convierte en un `it` normal.
+3. Los casos `it.todo("BUG: ...")` están pendientes de implementar.
+
+## Guía para añadir tests
+
+1. **Regla del motor óptico o de precios** (función pura en `lib/optical-engine.ts`): añadir un `it` en `SecurityAndBusinessRules.test.ts`.
+2. **Regla de un route handler**: añadir un `it` en el archivo de la ruta (`PedidosRoute.test.ts`, `PagosRoute.test.ts`, `RutasSeguridad.test.ts`, etc.), usando los mocks existentes.
+3. **Regla de UI**: añadir un `it` en `RecetaModal.test.tsx`.
+4. Para precios, comparar valores numéricos (`Number(...)`), no texto con formato local (`toLocaleString`).
+5. Toda regla nueva o bug corregido requiere test.
+6. Ejecutar `npx vitest run` para confirmar.
+
+## E2E
+
+`e2e/checkout.spec.ts` recorre el flujo completo: registro, configuración de receta, carrito y creación de pedido. Corre en Chromium con reporte HTML (`playwright.config.ts`). Los campos de receta se seleccionan por `data-receta-index` (0 = esfera, 1 = cilindro, 2 = eje del primer ojo). El checkout llama a `/api/pedidos/cotizar`, que necesita la BD real.
