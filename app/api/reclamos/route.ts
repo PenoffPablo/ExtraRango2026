@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { verificarToken } from "@/lib/auth";
+import { emailReclamoNuevoAdmin, programarEnvio } from "@/lib/notificaciones";
 import { consumirIntento, LIMITES } from "@/lib/rate-limit";
 import { leerJson, primerError, z } from "@/lib/validacion";
 
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
 
         const pedido = await db.pedidos.findFirst({
             where: { id: pedido_id, usuario_id: usuario.id },
-            select: { id: true },
+            select: { id: true, usuarios: { select: { nombre: true, apellido: true, razon_social: true } } },
         });
         if (!pedido) {
             return NextResponse.json({ error: "Pedido no encontrado o no te pertenece." }, { status: 404 });
@@ -54,6 +55,11 @@ export async function POST(req: Request) {
             },
         });
 
+        const u = pedido.usuarios;
+        programarEnvio(emailReclamoNuevoAdmin({
+            reclamoId: reclamo.id, pedidoId: pedido_id, tipo, descripcion: reclamo.descripcion,
+            cliente: u.razon_social || `${u.nombre} ${u.apellido}`,
+        }));
         return NextResponse.json({ success: true, reclamo });
     } catch (error) {
         console.error("ERROR_CREAR_RECLAMO:", error);

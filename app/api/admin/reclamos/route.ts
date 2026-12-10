@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { verificarAdmin } from "@/lib/auth";
 import { ESTADOS_RECLAMO } from "@/lib/estados-pedido";
+import { emailReclamoActualizadoCliente, programarEnvio } from "@/lib/notificaciones";
 import { leerPaginacion, respuestaPaginada } from "@/lib/paginacion";
 import { leerJson, primerError, z } from "@/lib/validacion";
 
@@ -61,7 +62,10 @@ export async function PUT(req: Request) {
         }
         const { id, estado, respuesta_admin } = parsed.data;
 
-        const existe = await db.reclamos.findUnique({ where: { id }, select: { id: true } });
+        const existe = await db.reclamos.findUnique({
+            where: { id },
+            select: { id: true, pedido_id: true, usuarios: { select: { email: true, nombre: true } } },
+        });
         if (!existe) {
             return NextResponse.json({ error: "Reclamo no encontrado" }, { status: 404 });
         }
@@ -75,6 +79,10 @@ export async function PUT(req: Request) {
             },
         });
 
+        programarEnvio(emailReclamoActualizadoCliente({
+            para: existe.usuarios.email, nombre: existe.usuarios.nombre, reclamoId: id, pedidoId: existe.pedido_id,
+            estado, respuesta: reclamoActualizado.respuesta_admin,
+        }));
         return NextResponse.json({ success: true, reclamo: reclamoActualizado });
     } catch (error) {
         console.error("ERROR_UPDATE_RECLAMO:", error);

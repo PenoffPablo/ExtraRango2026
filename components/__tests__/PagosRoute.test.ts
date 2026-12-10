@@ -41,7 +41,10 @@ let pagosEnBd: PagoGuardado[] = [];
 
 function prepararPedido(pedido: PedidoMock, totalPagadoAcumulado: number, pagosPrevios: PagoGuardado[] = []) {
     pagosEnBd = [...pagosPrevios];
-    mocks.pedidosFindUnique.mockResolvedValue({ id: 10, estado: pedido.estado ?? "PENDIENTE", fecha_pedido: T0 });
+    mocks.pedidosFindUnique.mockResolvedValue({
+        id: 10, estado: pedido.estado ?? "PENDIENTE", fecha_pedido: T0,
+        usuarios: { email: "ana@optica.com", nombre: "Ana" },
+    });
     mocks.pedidosUpdate.mockImplementation(async (args: { data: Record<string, unknown> }) => {
         if (args.data.total_pagado_ars) {
             return {

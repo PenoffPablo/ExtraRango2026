@@ -31,6 +31,16 @@ Fuente de verdad: `package.json`.
     - Al restablecer se aplica `passwordNuevaSchema`, se incrementa `token_version` (cierra todas las sesiones), se anulan los demás enlaces pendientes y se libera el bloqueo de login por email.
     - Los enlaces usan `APP_URL`, nunca la cabecera `Host`. La página `/restablecer` es `noindex` y `Referrer-Policy` evita que el token salga hacia otros dominios.
 - **Emails** (`lib/email.ts`): SMTP con nodemailer. `enviarCorreo` nunca lanza; sin configuración SMTP, en desarrollo imprime el email en la consola y en producción registra un error.
+- **Notificaciones** (`lib/notificaciones.ts`): las funciones `email*` arman cada correo (puras y testeadas) y `programarEnvio` los manda con `after()`, después de responder, así un email lento o fallido no afecta la operación. Se envían solo cuando la escritura se aplicó.
+
+| Evento | Cliente | Equipo (`ADMIN_EMAIL`) |
+| :--- | :--- | :--- |
+| Pedido creado (`POST /api/pedidos`) | Confirmación con total, monto con descuento y datos de transferencia | Pedido nuevo |
+| Cambio de estado (`PUT /api/admin/pedidos`) | Confirmado, en fabricación, despachado, finalizado o cancelado | — |
+| Pago registrado (`POST /api/admin/pagos`) | Monto, total pagado, descuento, saldo y si quedó confirmado | — |
+| Comprobante informado | — | N° de comprobante a verificar |
+| Cancelación por el cliente | — | Pedido cancelado |
+| Reclamo nuevo / respondido | Estado y respuesta del admin | Reclamo nuevo |
 - **`proxy.ts`** (antes `middleware.ts`): chequeo optimista de `/admin` y `/perfil`.
     - Sin token o con token inválido, redirige a `/login`.
     - Si un usuario que no es ADMIN entra a `/admin`, lo envía a `/`.

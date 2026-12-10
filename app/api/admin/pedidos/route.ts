@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import db from "@/lib/db";
 import { verificarAdmin } from "@/lib/auth";
 import { ESTADOS_PEDIDO, esEstadoPedido, etiquetaEstado, puedeTransicionar } from "@/lib/estados-pedido";
+import { emailCambioEstadoCliente, programarEnvio } from "@/lib/notificaciones";
 import { leerBusqueda, leerPaginacion, respuestaPaginada } from "@/lib/paginacion";
 import { leerJson, primerError, z } from "@/lib/validacion";
 
@@ -81,7 +82,7 @@ export async function PUT(req: Request) {
         }
         const { id, estado } = parsed.data;
 
-        const pedido = await db.pedidos.findUnique({ where: { id }, select: { estado: true } });
+        const pedido = await db.pedidos.findUnique({ where: { id }, select: { estado: true, usuarios: { select: { email: true, nombre: true } } } });
         if (!pedido) {
             return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
         }
@@ -101,6 +102,7 @@ export async function PUT(req: Request) {
             return NextResponse.json({ error: "El pedido cambió de estado mientras tanto. Recargá e intentá de nuevo." }, { status: 409 });
         }
 
+        programarEnvio(emailCambioEstadoCliente({ para: pedido.usuarios.email, nombre: pedido.usuarios.nombre, pedidoId: id, estado }));
         return NextResponse.json({ success: true, pedido: { id, estado } });
     } catch (error) {
         console.error("ERROR_UPDATE:", error);

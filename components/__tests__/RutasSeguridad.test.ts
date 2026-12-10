@@ -69,7 +69,7 @@ describe("PUT /api/admin/pedidos - máquina de estados", () => {
 
     it("permite CONFIRMADO → EN_PROCESO con actualización condicional", async () => {
         const { PUT } = await import("@/app/api/admin/pedidos/route");
-        mocks.pedidos.findUnique.mockResolvedValue({ estado: "CONFIRMADO" });
+        mocks.pedidos.findUnique.mockResolvedValue({ estado: "CONFIRMADO", usuarios: { email: "ana@optica.com", nombre: "Ana", apellido: "Óptica", razon_social: null } });
         mocks.pedidos.updateMany.mockResolvedValue({ count: 1 });
         const res = await PUT(json("http://x/api/admin/pedidos", { id: 1, estado: "EN_PROCESO" }, "PUT"));
 
@@ -79,7 +79,7 @@ describe("PUT /api/admin/pedidos - máquina de estados", () => {
 
     it("responde 409 si otro proceso cambió el estado mientras tanto", async () => {
         const { PUT } = await import("@/app/api/admin/pedidos/route");
-        mocks.pedidos.findUnique.mockResolvedValue({ estado: "PENDIENTE" });
+        mocks.pedidos.findUnique.mockResolvedValue({ estado: "PENDIENTE", usuarios: { email: "ana@optica.com", nombre: "Ana", apellido: "Óptica", razon_social: null } });
         mocks.pedidos.updateMany.mockResolvedValue({ count: 0 });
         const res = await PUT(json("http://x/api/admin/pedidos", { id: 1, estado: "EN_PROCESO" }, "PUT"));
         expect(res.status).toBe(409);
@@ -137,7 +137,7 @@ describe("GET /api/usuario/pedidos", () => {
 describe("PATCH /api/usuario/pedidos/[id]/cancelar", () => {
     it("cancela con actualización condicional al estado PENDIENTE", async () => {
         const { PATCH } = await import("@/app/api/usuario/pedidos/[id]/cancelar/route");
-        mocks.pedidos.findUnique.mockResolvedValue({ id: 3, usuario_id: 7, estado: "PENDIENTE", total_pagado_ars: 0 });
+        mocks.pedidos.findUnique.mockResolvedValue({ id: 3, usuario_id: 7, estado: "PENDIENTE", total_pagado_ars: 0, usuarios: { email: "ana@optica.com", nombre: "Ana", apellido: "Óptica", razon_social: null } });
         mocks.pedidos.updateMany.mockResolvedValue({ count: 1 });
         const res = await PATCH(new Request("http://x", { method: "PATCH" }), params("3"));
 
@@ -158,7 +158,7 @@ describe("PATCH /api/usuario/pedidos/[id]/cancelar", () => {
 
     it("responde 409 si el estado cambió entre la lectura y la escritura", async () => {
         const { PATCH } = await import("@/app/api/usuario/pedidos/[id]/cancelar/route");
-        mocks.pedidos.findUnique.mockResolvedValue({ id: 3, usuario_id: 7, estado: "PENDIENTE", total_pagado_ars: 0 });
+        mocks.pedidos.findUnique.mockResolvedValue({ id: 3, usuario_id: 7, estado: "PENDIENTE", total_pagado_ars: 0, usuarios: { email: "ana@optica.com", nombre: "Ana", apellido: "Óptica", razon_social: null } });
         mocks.pedidos.updateMany.mockResolvedValue({ count: 0 });
         expect((await PATCH(new Request("http://x", { method: "PATCH" }), params("3"))).status).toBe(409);
     });
@@ -180,7 +180,7 @@ describe("PATCH /api/usuario/pedidos/[id]/comprobante", () => {
 
     it("guarda cada aviso como una fila nueva y no toca las notas del cliente", async () => {
         const { PATCH } = await import("@/app/api/usuario/pedidos/[id]/comprobante/route");
-        mocks.pedidos.findUnique.mockResolvedValue({ id: 3, usuario_id: 7, estado: "PENDIENTE", _count: { comprobantes_pago: 1 } });
+        mocks.pedidos.findUnique.mockResolvedValue({ id: 3, usuario_id: 7, estado: "PENDIENTE", _count: { comprobantes_pago: 1 }, usuarios: { email: "ana@optica.com", nombre: "Ana", apellido: "Óptica", razon_social: null } });
         mocks.comprobantes_pago.create.mockResolvedValue({ id: 2, numero: "TRF-2", fecha_informado: new Date() });
         const res = await PATCH(json("http://x", { comprobante: " [TRF-2] " }, "PATCH"), params("3"));
 

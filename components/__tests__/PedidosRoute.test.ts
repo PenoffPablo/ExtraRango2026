@@ -88,6 +88,10 @@ beforeEach(() => {
     }]);
     mocks.tratamientosFindMany.mockResolvedValue([]);
     mocks.usuariosFindUnique.mockResolvedValue({
+        nombre: "Ana",
+        apellido: "Óptica",
+        email: "ana@optica.com",
+        razon_social: null,
         calle: null,
         numeracion: null,
         departamento: null,

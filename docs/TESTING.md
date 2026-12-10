@@ -30,6 +30,7 @@ ExtraRango tiene dos tipos de pruebas automatizadas:
 | `AdminProductosRoute.test.ts` | `GET /api/admin/productos` (límites en 0 y null). |
 | `RutasSeguridad.test.ts` | Estados del pedido (admin), notas internas ocultas, cancelación, comprobante, perfil (contraseña actual, actualización parcial), límite de login, rangos obligatorios de productos, vista previa del checkout, secreto JWT. |
 | `RevisionSeguridad.test.ts` | Revocación por `token_version` (incluido JWT sin `tv`), rol tomado de la BD, errores de BD propagados, mensajes `primerError`, `obtenerIp`, límite de registro, orden de la transacción de pagos (UPDATE antes de INSERT, 409 si se canceló), PATCH de rango, cabeceras CSP. |
+| `Notificaciones.test.ts` | Emails automáticos: contenido (totales, descuento, cuenta bancaria), escape HTML, destinatarios de `ADMIN_EMAIL`, estados notificados y envío solo si el cambio se aplicó. |
 | `RecuperacionPassword.test.ts` | Olvidé mi contraseña: respuesta genérica, hash del token, límites, vencimiento, un solo uso, carrera, política de contraseñas y escape del email. |
 | `RecetaLogica.test.ts` | Lógica pura de `components/receta/logica.ts`: armado del ítem de carrito (par/unidad, precios, armazón, ADD) y validación por ojo. |
 | `RecetaModal.test.tsx` | UI de configuración de receta: cálculo por ojo, exclusión mutua, potencia meridional, valores no numéricos, prisma y medidas de armazón. |
@@ -39,7 +40,7 @@ ExtraRango tiene dos tipos de pruebas automatizadas:
 
 Los tests de API mockean las dependencias con `vi.mock` (`@/lib/db`, `@/lib/auth`, `@/lib/getDollar`), así que no necesitan una BD real.
 
-Estado de la última pasada registrada (2026-12-10): **246 pasan, 0 `it.fails`, 0 `it.todo`**. Confirmar con `npx vitest run`.
+Estado de la última pasada registrada (2026-12-10): **253 pasan, 0 `it.fails`, 0 `it.todo`**. Confirmar con `npx vitest run`.
 
 Los tests que usan el limitador de frecuencia llaman a `_reiniciarTodo()` de `lib/rate-limit.ts` en `beforeEach`.
 

@@ -5,6 +5,7 @@ import { verificarAdmin } from "@/lib/auth";
 import {
     calcularDescuentoAnticipado, calcularSaldoPendiente, montoPagadoEnPlazo, validarFechaTransferencia,
 } from "@/lib/cuentas-bancarias";
+import { emailPagoRegistradoCliente, programarEnvio } from "@/lib/notificaciones";
 import { leerJson, parsearId, primerError, z } from "@/lib/validacion";
 
 const pagoSchema = z.object({
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
         }
         const { pedido_id, monto_ars, metodo_pago, referencia, notas } = parsed.data;
 
-        const pedido = await db.pedidos.findUnique({ where: { id: pedido_id }, select: { id: true, estado: true, fecha_pedido: true } });
+        const pedido = await db.pedidos.findUnique({ where: { id: pedido_id }, select: { id: true, estado: true, fecha_pedido: true, usuarios: { select: { email: true, nombre: true } } } });
         if (!pedido) {
             return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
         }
@@ -103,8 +104,13 @@ export async function POST(req: Request) {
                 await tx.pedidos.update({ where: { id: pedido_id }, data: cambios });
             }
 
-            return { pago, totalPagado, descuento, saldo };
+            return { pago, totalPagado, descuento, saldo, confirmado: cambios.estado === "CONFIRMADO" };
         });
+
+        programarEnvio(emailPagoRegistradoCliente({
+            para: pedido.usuarios.email, nombre: pedido.usuarios.nombre, pedidoId: pedido_id, monto: monto_ars,
+            totalPagado: resultado.totalPagado, descuento: resultado.descuento, saldo: resultado.saldo, confirmado: resultado.confirmado,
+        }));
 
         return NextResponse.json({
             success: true,

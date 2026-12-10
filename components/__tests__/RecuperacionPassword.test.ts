@@ -13,10 +13,6 @@ const mocks = vi.hoisted(() => ({
     enviarCorreo: vi.fn(),
 }));
 
-vi.mock("next/server", async (original) => ({
-    ...(await original<typeof import("next/server")>()),
-    after: (fn: () => unknown) => { void fn(); },
-}));
 vi.mock("@/lib/email", async (original) => ({
     ...(await original<typeof import("@/lib/email")>()),
     enviarCorreo: mocks.enviarCorreo,

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { verificarToken } from "@/lib/auth";
 import { normalizarComprobante } from "@/lib/cuentas-bancarias";
+import { emailComprobanteInformadoAdmin, programarEnvio } from "@/lib/notificaciones";
 import { leerJson, parsearId, primerError, z } from "@/lib/validacion";
 
 /** Avisos de comprobante por pedido (evita llenar el historial). */
@@ -35,7 +36,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
         const pedido = await db.pedidos.findUnique({
             where: { id: pedidoId },
-            select: { id: true, usuario_id: true, estado: true, _count: { select: { comprobantes_pago: true } } },
+            select: {
+                id: true, usuario_id: true, estado: true, _count: { select: { comprobantes_pago: true } },
+                usuarios: { select: { nombre: true, apellido: true, razon_social: true } },
+            },
         });
         if (!pedido) {
             return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
@@ -66,6 +70,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             select: { id: true, numero: true, fecha_informado: true },
         });
 
+        const u = pedido.usuarios;
+        programarEnvio(emailComprobanteInformadoAdmin({ pedidoId, numero, cliente: u.razon_social || `${u.nombre} ${u.apellido}` }));
         return NextResponse.json({ success: true, pedidoId, comprobante });
     } catch (error) {
         console.error("ERROR_REGISTRAR_COMPROBANTE:", error);

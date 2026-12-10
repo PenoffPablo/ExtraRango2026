@@ -4,6 +4,7 @@ import db from "@/lib/db";
 import { verificarToken } from "@/lib/auth";
 import { getDollarRate } from "@/lib/getDollar";
 import { normalizarComprobante } from "@/lib/cuentas-bancarias";
+import { emailPedidoCreadoCliente, emailPedidoNuevoAdmin, programarEnvio } from "@/lib/notificaciones";
 import { pedidoSchema, prepararPedido } from "@/lib/pedidos";
 import { consumirIntento, LIMITES } from "@/lib/rate-limit";
 import { leerJson, primerError } from "@/lib/validacion";
@@ -73,7 +74,10 @@ export async function POST(req: Request) {
         // 3. Dirección de envío: la del pedido o la del perfil del usuario
         const usuarioDb = await db.usuarios.findUnique({
             where: { id: usuario.id },
-            select: { calle: true, numeracion: true, departamento: true, localidad: true, codigo_postal: true, provincia: true },
+            select: {
+                calle: true, numeracion: true, departamento: true, localidad: true, codigo_postal: true, provincia: true,
+                nombre: true, apellido: true, email: true, razon_social: true,
+            },
         });
         const direccionPerfil = usuarioDb?.calle
             ? `${usuarioDb.calle} ${usuarioDb.numeracion || ""}${usuarioDb.departamento ? " Dpto " + usuarioDb.departamento : ""}`.trim()
@@ -113,6 +117,19 @@ export async function POST(req: Request) {
                     select: { id: true },
                 });
             });
+
+            if (usuarioDb) {
+                programarEnvio(
+                    emailPedidoCreadoCliente({
+                        para: usuarioDb.email, nombre: usuarioDb.nombre, pedidoId: nuevoPedido.id,
+                        cantidadItems: datos.items.length, totalConIva: preparado.totalConIva, tipoComprobante: datos.tipo_comprobante,
+                    }),
+                    emailPedidoNuevoAdmin({
+                        pedidoId: nuevoPedido.id, totalConIva: preparado.totalConIva, tipoComprobante: datos.tipo_comprobante,
+                        cliente: usuarioDb.razon_social || `${usuarioDb.nombre} ${usuarioDb.apellido}`,
+                    }),
+                );
+            }
 
             return NextResponse.json({
                 success: true,

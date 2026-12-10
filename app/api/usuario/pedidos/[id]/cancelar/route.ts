@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { verificarToken } from "@/lib/auth";
+import { emailPedidoCanceladoPorClienteAdmin, programarEnvio } from "@/lib/notificaciones";
 import { parsearId } from "@/lib/validacion";
 
 export async function PATCH(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -17,7 +18,7 @@ export async function PATCH(_request: Request, { params }: { params: Promise<{ i
 
         const pedido = await db.pedidos.findUnique({
             where: { id: pedidoId },
-            select: { id: true, usuario_id: true, estado: true, total_pagado_ars: true },
+            select: { id: true, usuario_id: true, estado: true, total_pagado_ars: true, usuarios: { select: { nombre: true, apellido: true, razon_social: true } } },
         });
         if (!pedido) {
             return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
@@ -46,6 +47,10 @@ export async function PATCH(_request: Request, { params }: { params: Promise<{ i
             return NextResponse.json({ error: "El pedido cambió de estado y ya no puede cancelarse. Recargá la página." }, { status: 409 });
         }
 
+        if (!esAdmin) {
+            const u = pedido.usuarios;
+            programarEnvio(emailPedidoCanceladoPorClienteAdmin({ pedidoId, cliente: u.razon_social || `${u.nombre} ${u.apellido}` }));
+        }
         return NextResponse.json({ id: pedidoId, estado: "CANCELADO" });
     } catch (error) {
         console.error("ERROR_CANCELAR_PEDIDO:", error);
