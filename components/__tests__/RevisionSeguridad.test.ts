@@ -111,6 +111,33 @@ describe("POST /api/auth/register - el límite no se gasta en datos inválidos",
     });
 });
 
+describe("POST /api/auth/register - aceptación de términos y privacidad", () => {
+    const datos = { nombre: "Ana", apellido: "Pérez", email: "ana@optica.com", password: "Clave1234" };
+
+    it("rechaza el registro si no se aceptaron los términos (falta o false)", async () => {
+        const { POST } = await import("@/app/api/auth/register/route");
+        for (const body of [datos, { ...datos, acepta_terminos: false }, { ...datos, acepta_terminos: "true" }]) {
+            const res = await POST(json(body));
+            expect(res.status).toBe(400);
+            expect((await res.json()).error).toMatch(/términos/);
+        }
+        expect(mocks.usuariosCreate).not.toHaveBeenCalled();
+    });
+
+    it("con la aceptación registra la fecha en que se aceptaron", async () => {
+        const { POST } = await import("@/app/api/auth/register/route");
+        mocks.usuariosCreate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: 9, token_version: 0, password_hash: "x", ...data }));
+        const antes = Date.now();
+        const res = await POST(json({ ...datos, acepta_terminos: true }));
+        expect(res.status).toBe(201);
+        const data = mocks.usuariosCreate.mock.calls[0][0].data;
+        expect(data.terminos_aceptados_en).toBeInstanceOf(Date);
+        expect(data.terminos_aceptados_en.getTime()).toBeGreaterThanOrEqual(antes);
+        expect(data).not.toHaveProperty("acepta_terminos");
+        expect(await res.json()).not.toHaveProperty("password_hash");
+    });
+});
+
 describe("POST /api/admin/pagos - orden de la transacción", () => {
     beforeEach(() => {
         mocks.cookieGet.mockReturnValue(undefined);

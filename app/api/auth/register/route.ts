@@ -38,6 +38,7 @@ const registroSchema = z.object({
     provincia: textoOpcional(50),
     razon_social: textoOpcional(200),
     condicion_fiscal: textoOpcional(50),
+    acepta_terminos: z.literal(true, { message: "Para registrarte tenés que aceptar los términos y condiciones y la política de privacidad" }),
 });
 
 export async function POST(req: Request) {
@@ -76,6 +77,7 @@ export async function POST(req: Request) {
                 condicion_fiscal: data.condicion_fiscal,
                 rol: "CLIENTE",
                 activo: true,
+                terminos_aceptados_en: new Date(),
             },
         });
 

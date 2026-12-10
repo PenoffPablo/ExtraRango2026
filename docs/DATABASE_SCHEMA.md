@@ -74,6 +74,7 @@ Catálogo de tratamientos (AR, Blue Cut, color, recargos, etc.).
 - **Fiscal**: `razon_social` (200), `condicion_fiscal` (50).
 - `rol` (`usuarios_rol`, default `CLIENTE`), `fecha_registro` (default `now()`), `activo` (Boolean, default `true`).
 - `token_version` (Int, default 0): viaja en el JWT; al incrementarla (cambio de contraseña, baja) se invalidan las sesiones emitidas antes.
+- `terminos_aceptados_en` (DateTime?, `DATETIME(0)`): cuándo aceptó los términos y la política de privacidad al registrarse. `null` en las cuentas creadas antes del 2026-12-10.
 - Relaciones: `pedidos`, `reclamos`, `pagos_registrados` (pagos cargados por el admin).
 
 ### `pagos`
@@ -222,6 +223,7 @@ El historial de migraciones vive en `prisma/migrations` desde el 2026-12-10:
 | `0_init` | Línea base: el esquema tal como estaba en producción (creada con `migrate diff --from-empty` y marcada con `migrate resolve --applied 0_init`). |
 | `20261210000000_fecha_transferencia_y_comprobantes` | `pagos.fecha_transferencia` (M9) y tabla `comprobantes_pago` (B3). |
 | `20261210120000_tokens_recuperacion` | Tabla `tokens_recuperacion` ("olvidé mi contraseña"). |
+| `20261210180000_terminos_aceptados` | Columna `usuarios.terminos_aceptados_en`. |
 
 **Flujo para cambiar el schema** (Hostinger no permite crear la *shadow database* que usa `migrate dev`):
 

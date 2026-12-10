@@ -175,3 +175,9 @@ Cálculo:
 ## 7. Fabricación a pedido
 
 No se maneja stock: todos los cristales se fabrican a pedido. La línea "Stock" del catálogo designa cristales terminados de fábrica, no unidades en inventario.
+
+## 8. Registro, términos y privacidad
+
+- El registro exige aceptar los **términos y condiciones** (`/terminos`) y la **política de privacidad** (`/privacidad`): la API pide `acepta_terminos: true` (cualquier otro valor → 400) y guarda la fecha en `usuarios.terminos_aceptados_en`.
+- Las páginas legales toman el IVA, el descuento anticipado y su plazo de `lib/cuentas-bancarias.ts`, así que no hay que editarlas si cambian esas constantes. Domicilio y teléfono están en `CONTACTO_LEGAL` (`components/DocumentoLegal.tsx`).
+- El texto es un **borrador**: falta que lo revise un abogado y completar la razón social y el CUIT del responsable. Si se cambia el contenido, actualizar `ACTUALIZACION_LEGAL`.

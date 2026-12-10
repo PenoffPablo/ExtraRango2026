@@ -117,6 +117,8 @@ model usuarios {
   activo              Boolean?              @default(true)
   // Se incrementa al cambiar la contraseña para invalidar los JWT emitidos antes
   token_version       Int                   @default(0)
+  // Momento en que aceptó los términos y la política de privacidad (null: cuenta anterior a la aceptación)
+  terminos_aceptados_en DateTime?         @db.DateTime(0)
   pedidos             pedidos[]
   reclamos            reclamos[]
   pagos_registrados   pagos[]

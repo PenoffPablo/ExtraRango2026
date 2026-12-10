@@ -18,6 +18,7 @@ test.describe('Checkout Flow', () => {
     await page.getByPlaceholder('Calle').fill('Falsa 123');
     await page.getByPlaceholder('Nro').fill('123');
     await page.getByPlaceholder('Crea tu contraseña').fill('password123');
+    await page.locator('input[name="acepta_terminos"]').check();
 
     await page.getByRole('button', { name: /Finalizar Registro/i }).click();
 

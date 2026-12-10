@@ -60,6 +60,10 @@ export default function Footer() {
                         <p className="text-[10px] text-white/30 uppercase tracking-[0.3em] font-bold">
                             © {new Date().getFullYear()} EXTRARANGO
                         </p>
+                        <nav className="flex justify-center md:justify-start gap-4 text-[11px] text-white/50">
+                            <Link href="/terminos" className="hover:text-white transition-colors">Términos y condiciones</Link>
+                            <Link href="/privacidad" className="hover:text-white transition-colors">Política de privacidad</Link>
+                        </nav>
                     </div>
 
                     <div className="order-1 md:order-2">

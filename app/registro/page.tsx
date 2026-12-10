@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { User, Lock, MapPin, IdCard } from "lucide-react";
 
@@ -17,6 +18,7 @@ export default function RegistroPage() {
         departamento: "",
         provincia: "Mendoza"
     });
+    const [aceptaTerminos, setAceptaTerminos] = useState(false);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
 
@@ -28,7 +30,7 @@ export default function RegistroPage() {
         try {
             const res = await fetch("/api/auth/register", {
                 method: "POST",
-                body: JSON.stringify(info),
+                body: JSON.stringify({ ...info, acepta_terminos: aceptaTerminos }),
                 headers: { "Content-Type": "application/json" }
             });
             const data = await res.json();
@@ -117,6 +119,23 @@ export default function RegistroPage() {
                         </div>
                         <input type="password" name="password" placeholder="Crea tu contraseña" required onChange={handleChange} className="w-full bg-gray-50 border border-gray-200 p-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#00D1C1] text-sm font-semibold" />
                     </div>
+
+                    <label className="flex items-start gap-3 text-xs text-gray-600 leading-relaxed cursor-pointer">
+                        <input
+                            type="checkbox"
+                            name="acepta_terminos"
+                            required
+                            checked={aceptaTerminos}
+                            onChange={(e) => setAceptaTerminos(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 accent-[#1F4E79]"
+                        />
+                        <span>
+                            Leí y acepto los{" "}
+                            <Link href="/terminos" target="_blank" className="font-bold text-[#1F4E79] underline">términos y condiciones</Link>
+                            {" "}y la{" "}
+                            <Link href="/privacidad" target="_blank" className="font-bold text-[#1F4E79] underline">política de privacidad</Link>.
+                        </span>
+                    </label>
 
                     <button
                         disabled={loading}
