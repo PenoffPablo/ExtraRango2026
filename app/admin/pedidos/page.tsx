@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Package, Search, Eye, X, User, Calendar, PlusCircle, Ban, CheckCircle, DollarSign, Wallet, Plus, Receipt, Truck, Play, ChevronLeft, ChevronRight } from "lucide-react";
-import { ahoraArgentinaLocal, comprobanteVigente, fechaLocalArgentinaAIso, ZONA_HORARIA_AR } from "@/lib/cuentas-bancarias";
+import { ahoraArgentinaLocal, comprobanteVigente, fechaLocalArgentinaAIso, porcentajeCubierto, ZONA_HORARIA_AR } from "@/lib/cuentas-bancarias";
 import { ESTADOS_PEDIDO, esEstadoPedido, etiquetaEstado, TRANSICIONES_PEDIDO, type EstadoPedido } from "@/lib/estados-pedido";
 import type { RespuestaPaginada } from "@/lib/paginacion";
 import { formatoPesos, mensajeError, nombresTratamientos, type PagoApi, type PedidoApi, type ResumenPagoApi } from "@/lib/tipos-api";
@@ -433,11 +433,11 @@ export default function GestorPedidos() {
                                         <div className="w-full bg-gray-200 rounded-full h-3 overflow-hidden">
                                             <div
                                                 className="bg-gradient-to-r from-[#00D1C1] to-[#1F4E79] h-3 rounded-full transition-all duration-500"
-                                                style={{ width: `${Math.min(100, (resumenPago.total_pagado_ars / (resumenPago.total_con_iva || resumenPago.total_ars)) * 100)}%` }}
+                                                style={{ width: `${porcentajeCubierto(resumenPago.total_con_iva || resumenPago.total_ars, resumenPago.total_pagado_ars, resumenPago.descuento_anticipado)}%` }}
                                             />
                                         </div>
                                         <div className="flex justify-between text-[10px] mt-1">
-                                            <span className="text-[#00D1C1] font-bold">{Math.round((resumenPago.total_pagado_ars / (resumenPago.total_con_iva || resumenPago.total_ars)) * 100)}% pagado</span>
+                                            <span className="text-[#00D1C1] font-bold">{porcentajeCubierto(resumenPago.total_con_iva || resumenPago.total_ars, resumenPago.total_pagado_ars, resumenPago.descuento_anticipado)}% pagado</span>
                                             <span className="text-amber-600 font-bold">
                                                 Saldo: ${Number(resumenPago.saldo_pendiente).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
                                                 {resumenPago.descuento_anticipado > 0 && <span className="text-green-600 ml-1">(dto. -${Number(resumenPago.descuento_anticipado).toLocaleString('es-AR', { minimumFractionDigits: 2 })})</span>}

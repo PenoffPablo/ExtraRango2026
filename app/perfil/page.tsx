@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { User, Phone, Save, AlertTriangle, Lock, ShoppingBag, Package, Calendar, DollarSign, XCircle, IdCard, MapPin, Building2, Copy, CheckCircle, Clock, FileText, Receipt, ChevronDown, ChevronUp, MessageCircle } from "lucide-react";
 import {
     cuentaBancaria, type TipoComprobante,
-    DESCUENTO_ANTICIPADO_PORCENTAJE, msRestantesDescuento,
+    DESCUENTO_ANTICIPADO_PORCENTAJE, msRestantesDescuento, calcularSaldoPendiente, estaSaldado, porcentajeCubierto, faltanteParaDescuento,
     generarLinkWhatsAppPedido, comprobanteVigente, WHATSAPP_EXTRARANGO_DISPLAY
 } from "@/lib/cuentas-bancarias";
 import AvisoDatosPorWhatsApp from "@/components/AvisoDatosPorWhatsApp";
@@ -395,10 +395,10 @@ export default function PerfilPage() {
                                                         <div className="w-full bg-gray-200 rounded-full h-1.5 overflow-hidden">
                                                             <div
                                                                 className="bg-[#00D1C1] h-1.5 rounded-full"
-                                                                style={{ width: `${Math.min(100, (Number(pedido.total_pagado_ars) / (Number(pedido.total_ars) + Number(pedido.monto_iva_ars ?? 0) || 1)) * 100)}%` }}
+                                                                style={{ width: `${porcentajeCubierto(Number(pedido.total_ars) + Number(pedido.monto_iva_ars ?? 0), Number(pedido.total_pagado_ars), Number(pedido.descuento_anticipado ?? 0))}%` }}
                                                             />
                                                         </div>
-                                                        <span className="text-[8px] text-gray-400 font-bold">{Math.min(100, Math.round((Number(pedido.total_pagado_ars) / (Number(pedido.total_ars) + Number(pedido.monto_iva_ars ?? 0) || 1)) * 100))}% pagado</span>
+                                                        <span className="text-[8px] text-gray-400 font-bold">{porcentajeCubierto(Number(pedido.total_ars) + Number(pedido.monto_iva_ars ?? 0), Number(pedido.total_pagado_ars), Number(pedido.descuento_anticipado ?? 0))}% pagado</span>
                                                     </div>
                                                 )}
                                             </div>
@@ -468,7 +468,9 @@ export default function PerfilPage() {
                                             const pagado = Number(pedido.total_pagado_ars || 0);
                                             const descuento = Number(pedido.descuento_anticipado || 0);
                                             const countdown = getCountdown(pedido.fecha_pedido);
-                                            const estaPagado = pagado >= totalConIva;
+                                            const estaPagado = estaSaldado(totalConIva, pagado, descuento);
+                                            const saldo = calcularSaldoPendiente(totalConIva, pagado, descuento);
+                                            const faltanteDto = faltanteParaDescuento(totalConIva, pagado);
                                             const isExpanded = expandedPedido === pedido.id;
                                             const comprobante = comprobanteVigente(pedido.comprobantes_pago);
 
@@ -502,19 +504,24 @@ export default function PerfilPage() {
                                                                 </div>
                                                             )}
 
-                                                            {/* Monto */}
+                                                            {/* Monto (con pagos parciales, lo que falta) */}
+                                                            {!estaPagado && (
                                                             <div className="bg-gradient-to-r from-[#1F4E79] to-[#00D1C1] rounded-xl p-3 text-white">
-                                                                <p className="text-[9px] font-bold uppercase tracking-widest text-white/60">Monto a transferir</p>
-                                                                <p className="text-xl font-black">${totalConIva.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</p>
-                                                                {iva > 0 && (
+                                                                <p className="text-[9px] font-bold uppercase tracking-widest text-white/60">{pagado > 0 ? "Saldo a transferir" : "Monto a transferir"}</p>
+                                                                <p className="text-xl font-black">${saldo.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</p>
+                                                                {pagado > 0 && (
+                                                                    <p className="text-[9px] text-white/60">Total: ${totalConIva.toLocaleString('es-AR', { minimumFractionDigits: 2 })} · Pagado: ${pagado.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</p>
+                                                                )}
+                                                                {pagado === 0 && iva > 0 && (
                                                                     <p className="text-[9px] text-white/60">Base: ${totalBase.toLocaleString('es-AR', { minimumFractionDigits: 2 })} + IVA: ${iva.toLocaleString('es-AR', { minimumFractionDigits: 2 })}</p>
                                                                 )}
-                                                                {countdown && !estaPagado && (
+                                                                {countdown && faltanteDto > 0 && (
                                                                     <p className="text-[9px] text-amber-200 font-bold mt-1">
-                                                                        Con dto. anticipado: ${(totalConIva * (1 - DESCUENTO_ANTICIPADO_PORCENTAJE)).toLocaleString('es-AR', { minimumFractionDigits: 2 })}
+                                                                        Con dto. anticipado: ${faltanteDto.toLocaleString('es-AR', { minimumFractionDigits: 2 })}
                                                                     </p>
                                                                 )}
                                                             </div>
+                                                            )}
 
                                                             {/* Datos bancarios */}
                                                             {!estaPagado && (cuenta ? (

@@ -23,7 +23,7 @@ ExtraRango tiene dos tipos de pruebas automatizadas:
 
 | Archivo | Cubre |
 | :--- | :--- |
-| `SecurityAndBusinessRules.test.ts` | Motor óptico (`lib/optical-engine.ts`): rangos, eje obligatorio con cilindro, fail-closed sin rangos, potencia meridional, ADD, prisma, campo visual, transposición, compatibilidad y selección de tratamientos, Sport Design, precios. Fiscal (`lib/cuentas-bancarias.ts`): totales con IVA, descuento y borde de 24 h, saldo, comprobante, cuentas bancarias configurables (fail-closed). Contraseñas y máquina de estados. |
+| `SecurityAndBusinessRules.test.ts` | Motor óptico (`lib/optical-engine.ts`): rangos, eje obligatorio con cilindro, fail-closed sin rangos, potencia meridional, ADD, prisma, campo visual, transposición, compatibilidad y selección de tratamientos, Sport Design, precios. Fiscal (`lib/cuentas-bancarias.ts`): totales con IVA, descuento y borde de 24 h, saldo, comprobante, cuentas bancarias configurables (fail-closed), porcentaje pagado y saldo con descuento. Contraseñas y máquina de estados. |
 | `PedidosRoute.test.ts` | `POST /api/pedidos`: desdoblamiento por ojo, 401/400/429/503, IVA, precios del cliente ignorados, validación de tratamientos, snapshot y campo visual, redondeo, notas falsificadas, errores sin detalles internos, idempotencia. |
 | `PagosRoute.test.ts` | `POST/GET /api/admin/pagos`: autorización, validación, descuento del 10% (bordes de 24 h), transacción, pedidos cancelados. |
 | `GetDollar.test.ts` | `getDollarRate`: caché horaria, refresco, máximo de 24 h y kill switch (`null`). |
@@ -40,7 +40,7 @@ ExtraRango tiene dos tipos de pruebas automatizadas:
 
 Los tests de API mockean las dependencias con `vi.mock` (`@/lib/db`, `@/lib/auth`, `@/lib/getDollar`), así que no necesitan una BD real.
 
-Estado de la última pasada registrada (2026-12-10): **259 pasan, 0 `it.fails`, 0 `it.todo`**. Confirmar con `npx vitest run`.
+Estado de la última pasada registrada (2026-12-10): **262 pasan, 0 `it.fails`, 0 `it.todo`**. Confirmar con `npx vitest run`.
 
 Los tests que usan el limitador de frecuencia llaman a `_reiniciarTodo()` de `lib/rate-limit.ts` en `beforeEach`.
 

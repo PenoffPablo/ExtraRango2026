@@ -191,6 +191,26 @@ export function calcularSaldoPendiente(totalConIva: number, totalPagado: number,
     return Math.max(0, redondear2(totalConIva - totalPagado - descuento));
 }
 
+/** true si no queda saldo (el descuento anticipado cuenta como cubierto). */
+export function estaSaldado(totalConIva: number, totalPagado: number, descuento: number): boolean {
+    return calcularSaldoPendiente(totalConIva, totalPagado, descuento) <= TOLERANCIA_PAGO_ARS;
+}
+
+/**
+ * Porcentaje del total cubierto por los pagos más el descuento anticipado (0 a 100).
+ * Solo llega a 100 si el pedido está saldado: con saldo pendiente nunca muestra "100% pagado".
+ */
+export function porcentajeCubierto(totalConIva: number, totalPagado: number, descuento: number): number {
+    if (totalConIva <= 0) return 0;
+    if (estaSaldado(totalConIva, totalPagado, descuento)) return 100;
+    return Math.min(99, Math.max(0, Math.floor(((totalPagado + descuento) / totalConIva) * 100)));
+}
+
+/** Cuánto falta transferir para llegar al monto con descuento anticipado (0 si ya se alcanzó). */
+export function faltanteParaDescuento(totalConIva: number, totalPagado: number): number {
+    return Math.max(0, redondear2(totalConIva * (1 - DESCUENTO_ANTICIPADO_PORCENTAJE) - totalPagado));
+}
+
 /** Teléfono oficial de WhatsApp de ExtraRango para comprobantes y notificaciones */
 export const WHATSAPP_EXTRARANGO_NUMERO = "5492615542045";
 export const WHATSAPP_EXTRARANGO_DISPLAY = "261 554 2045";

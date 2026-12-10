@@ -493,3 +493,28 @@ describe("Cuentas bancarias configurables (fail-closed)", () => {
         vi.unstubAllEnvs();
     });
 });
+
+describe("Estado de pago mostrado al cliente (el descuento cuenta como pagado)", () => {
+    it("un pedido pagado al 90% en plazo, con el 10% de descuento, figura saldado y al 100%", async () => {
+        const { estaSaldado, porcentajeCubierto, calcularSaldoPendiente } = await import("@/lib/cuentas-bancarias");
+        expect(calcularSaldoPendiente(1451.01, 1305.91, 145.1)).toBe(0);
+        expect(estaSaldado(1451.01, 1305.91, 145.1)).toBe(true);
+        expect(porcentajeCubierto(1451.01, 1305.91, 145.1)).toBe(100);
+    });
+
+    it("con saldo pendiente nunca muestra 100% y redondea hacia abajo", async () => {
+        const { estaSaldado, porcentajeCubierto } = await import("@/lib/cuentas-bancarias");
+        expect(estaSaldado(100000, 99990, 0)).toBe(false);
+        expect(porcentajeCubierto(100000, 99990, 0)).toBe(99);
+        expect(porcentajeCubierto(1000, 455, 0)).toBe(45);
+        expect(porcentajeCubierto(1000, 0, 0)).toBe(0);
+        expect(porcentajeCubierto(0, 0, 0)).toBe(0);
+    });
+
+    it("lo que falta para el descuento descuenta lo ya pagado", async () => {
+        const { faltanteParaDescuento } = await import("@/lib/cuentas-bancarias");
+        expect(faltanteParaDescuento(1000, 0)).toBe(900);
+        expect(faltanteParaDescuento(1000, 400)).toBe(500);
+        expect(faltanteParaDescuento(1000, 950)).toBe(0);
+    });
+});
