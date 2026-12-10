@@ -106,6 +106,12 @@ export default function LoginPage() {
                         />
                     </div>
 
+                    <div className="text-right -mt-2">
+                        <Link href="/recuperar" className="text-[11px] font-bold text-gray-400 hover:text-[#1F4E79] hover:underline">
+                            ¿Olvidaste tu contraseña?
+                        </Link>
+                    </div>
+
                     <button
                         disabled={loading}
                         className="w-full bg-[#1F4E79] text-white font-bold py-2 rounded-xl hover:bg-[#163A5C] transition-colors disabled:opacity-50 mt-2 shadow-lg shadow-[#1F4E79]/20 flex items-center justify-center gap-4"

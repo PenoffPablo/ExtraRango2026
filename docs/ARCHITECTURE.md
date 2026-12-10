@@ -25,6 +25,12 @@ Fuente de verdad: `package.json`.
     - `crearToken`: firma `id`, `rol` y `tv` (versión de credenciales).
     - `verificarToken`: lee la cookie y confirma en la BD que el usuario existe, está activo y tiene la misma `token_version`. El rol que devuelve es siempre el de la BD.
     - `verificarAdmin`: además exige rol `ADMIN`.
+- **Recuperación de contraseña** (`lib/recuperacion.ts`, `/api/auth/recuperar` y `/api/auth/restablecer`, pantallas `/recuperar` y `/restablecer`):
+    - El enlace lleva un token aleatorio de 32 bytes; en `tokens_recuperacion` se guarda solo su SHA-256. Vence a los 30 minutos y es de un solo uso (consumo con `updateMany` condicional).
+    - Pedir un enlace responde siempre lo mismo, exista o no la cuenta, y el email se envía con `after()` para que el tiempo de respuesta tampoco lo revele. Límites: 10 pedidos por hora por IP y 3 por hora por email (este último sin 429, para no revelar la cuenta).
+    - Al restablecer se aplica `passwordNuevaSchema`, se incrementa `token_version` (cierra todas las sesiones), se anulan los demás enlaces pendientes y se libera el bloqueo de login por email.
+    - Los enlaces usan `APP_URL`, nunca la cabecera `Host`. La página `/restablecer` es `noindex` y `Referrer-Policy` evita que el token salga hacia otros dominios.
+- **Emails** (`lib/email.ts`): SMTP con nodemailer. `enviarCorreo` nunca lanza; sin configuración SMTP, en desarrollo imprime el email en la consola y en producción registra un error.
 - **`proxy.ts`** (antes `middleware.ts`): chequeo optimista de `/admin` y `/perfil`.
     - Sin token o con token inválido, redirige a `/login`.
     - Si un usuario que no es ADMIN entra a `/admin`, lo envía a `/`.

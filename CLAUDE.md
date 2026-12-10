@@ -45,6 +45,8 @@ Antes de dar una tarea por terminada: `npm run lint`, `npx tsc --noEmit` y `npx 
 
 - `DATABASE_URL` — conexión MySQL.
 - `JWT_SECRET` — **≥ 32 caracteres, obligatorio fuera de `development`/`test`**. Se lee solo en `lib/jwt.ts` (compartido por `lib/auth.ts` y `proxy.ts`), que falla si falta. Ver `.env.example`.
+- `APP_URL` — URL pública (sin barra final) para los enlaces de los emails. Obligatoria en producción; nunca armar URLs con cabeceras del request.
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` — envío de emails (`lib/email.ts`). Sin ellas no se envía nada: en desarrollo el email se imprime en la consola.
 
 ## Estructura
 
@@ -54,7 +56,7 @@ app/
   login/ registro/ perfil/ reclamos/
   admin/{pedidos,productos,reclamos}/   # panel admin (+ remito/[id])
   api/
-    auth/{login,logout,me,register}
+    auth/{login,logout,me,register,recuperar,restablecer}
     pedidos/               # creación de pedido (núcleo de negocio) + pedidos/cotizar (vista previa)
     usuario/{perfil,pedidos,pedidos/[id]/cancelar,pedidos/[id]/comprobante}
     admin/{pedidos,pedidos/[id],productos,pagos,reclamos}
@@ -70,6 +72,8 @@ lib/
   auth.ts                  # crearToken / verificarToken / verificarAdmin (BD + token_version)
   jwt.ts                   # firma/verificación JWT y secreto (único punto)
   passwords.ts             # política de contraseñas y bcrypt (coste 12)
+  recuperacion.ts          # tokens de "olvidé mi contraseña" (SHA-256, 30 min, un solo uso) + email
+  email.ts                 # envío SMTP (nodemailer), plantilla HTML y escape
   rate-limit.ts            # límite de intentos en memoria
   validacion.ts            # Zod en español, primerError, leerJson, parsearId
   paginacion.ts            # ?pagina=&por_pagina=&q= de los listados admin
@@ -122,8 +126,8 @@ e2e/                       # Playwright
 ## Testing
 
 - Tests unitarios y de API/UI en `components/__tests__/` (Vitest). E2E en `e2e/` (Playwright).
-- Archivos de test: `SecurityAndBusinessRules.test.ts` (motor óptico y reglas fiscales), `PedidosRoute.test.ts` (`/api/pedidos`), `PagosRoute.test.ts` (`/api/admin/pagos`), `RutasSeguridad.test.ts` y `RevisionSeguridad.test.ts` (estados, cancelación, comprobante, perfil, login, productos, vista previa, JWT), `GetDollar.test.ts` (cotización), `AdminProductosRoute.test.ts`, `RecetaModal.test.tsx` (UI de configuración), `RecetaLogica.test.ts` (lógica pura de la receta), `Cart.test.tsx` y `CheckoutFlow.test.tsx`.
-- Verificación: `npx vitest run` (una pasada). Estado de la última pasada registrada (2026-12-10): 234 pasan, 0 `it.fails`, 0 `it.todo`. Lint y `tsc` sin errores ni warnings.
+- Archivos de test: `SecurityAndBusinessRules.test.ts` (motor óptico y reglas fiscales), `PedidosRoute.test.ts` (`/api/pedidos`), `PagosRoute.test.ts` (`/api/admin/pagos`), `RutasSeguridad.test.ts` y `RevisionSeguridad.test.ts` (estados, cancelación, comprobante, perfil, login, productos, vista previa, JWT), `GetDollar.test.ts` (cotización), `AdminProductosRoute.test.ts`, `RecetaModal.test.tsx` (UI de configuración), `RecetaLogica.test.ts` (lógica pura de la receta), `RecuperacionPassword.test.ts` (olvidé mi contraseña), `Cart.test.tsx` y `CheckoutFlow.test.tsx`.
+- Verificación: `npx vitest run` (una pasada). Estado de la última pasada registrada (2026-12-10): 246 pasan, 0 `it.fails`, 0 `it.todo`. Lint y `tsc` sin errores ni warnings.
 - **Bugs conocidos**: se registran con `it.fails(...)` y el comentario `// BUG conocido: ver auditoría`. Al corregir el bug, el `it.fails` se convierte en un `it` normal en el mismo cambio.
 - Toda regla de negocio nueva o bug corregido **requiere test**. Para precios, comparar valores numéricos (`Number(...)`), no texto con formato local.
 - E2E en `e2e/checkout.spec.ts` (registro → configuración → carrito → pedido).

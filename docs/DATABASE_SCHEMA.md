@@ -91,6 +91,12 @@ N° de transferencia que informa el cliente. Cada aviso es una fila nueva (histo
 - `pedido_id` (cascada), `usuario_id` (quien lo informó), `numero` (100), `fecha_informado` (DATETIME(0), default `now()`).
 - **Índices**: `idx_comprobantes_pedido_fecha` (`pedido_id`, `fecha_informado`), `idx_comprobantes_usuario`.
 
+### `tokens_recuperacion`
+Enlaces de "olvidé mi contraseña". Se guarda solo el SHA-256 del token (una filtración de la tabla no permite usar los enlaces).
+
+- `usuario_id` (cascada), `token_hash` (CHAR 64, único), `expira_en` (30 min después de crearse), `usado_en` (nullable: al usarse o al pedirse uno nuevo), `creado_en`.
+- **Índices**: `uq_tokens_recuperacion_hash`, `idx_tokens_recuperacion_usuario`.
+
 ### `reclamos`
 - `usuario_id`, `pedido_id`, `tipo` (`reclamos_tipo`, default `OTRO`), `descripcion` (Text), `estado` (`reclamos_estado`, default `ABIERTO`), `fecha_creacion` (default `now()`), `fecha_resolucion` (nullable), `respuesta_admin` (Text, nullable).
 - **Índices**: `idx_reclamos_usuario`, `idx_reclamos_pedido`, `idx_reclamos_estado_fecha` (`estado`, `fecha_creacion`).
@@ -215,6 +221,7 @@ El historial de migraciones vive en `prisma/migrations` desde el 2026-12-10:
 | :--- | :--- |
 | `0_init` | Línea base: el esquema tal como estaba en producción (creada con `migrate diff --from-empty` y marcada con `migrate resolve --applied 0_init`). |
 | `20261210000000_fecha_transferencia_y_comprobantes` | `pagos.fecha_transferencia` (M9) y tabla `comprobantes_pago` (B3). |
+| `20261210120000_tokens_recuperacion` | Tabla `tokens_recuperacion` ("olvidé mi contraseña"). |
 
 **Flujo para cambiar el schema** (Hostinger no permite crear la *shadow database* que usa `migrate dev`):
 

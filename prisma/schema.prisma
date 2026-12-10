@@ -97,30 +97,31 @@ model productos {
 }
 
 model usuarios {
-  id                Int                 @id @default(autoincrement())
-  nombre            String              @db.VarChar(100)
-  apellido          String              @db.VarChar(100)
-  cuil              String?             @db.VarChar(11)
-  email             String              @unique(map: "email") @db.VarChar(150)
-  password_hash     String              @db.VarChar(255)
-  telefono          String?             @db.VarChar(20)
-  calle             String?             @db.VarChar(100)
-  numeracion        String?             @db.VarChar(20)
-  departamento      String?             @db.VarChar(20)
-  provincia         String?             @db.VarChar(50)
-  codigo_postal     String?             @db.VarChar(10)
-  localidad         String?             @db.VarChar(100)
-  razon_social      String?             @db.VarChar(200)
-  condicion_fiscal  String?             @db.VarChar(50)
-  rol               usuarios_rol?       @default(CLIENTE)
-  fecha_registro    DateTime?           @default(now()) @db.DateTime(0)
-  activo            Boolean?            @default(true)
+  id                  Int                   @id @default(autoincrement())
+  nombre              String                @db.VarChar(100)
+  apellido            String                @db.VarChar(100)
+  cuil                String?               @db.VarChar(11)
+  email               String                @unique(map: "email") @db.VarChar(150)
+  password_hash       String                @db.VarChar(255)
+  telefono            String?               @db.VarChar(20)
+  calle               String?               @db.VarChar(100)
+  numeracion          String?               @db.VarChar(20)
+  departamento        String?               @db.VarChar(20)
+  provincia           String?               @db.VarChar(50)
+  codigo_postal       String?               @db.VarChar(10)
+  localidad           String?               @db.VarChar(100)
+  razon_social        String?               @db.VarChar(200)
+  condicion_fiscal    String?               @db.VarChar(50)
+  rol                 usuarios_rol?         @default(CLIENTE)
+  fecha_registro      DateTime?             @default(now()) @db.DateTime(0)
+  activo              Boolean?              @default(true)
   // Se incrementa al cambiar la contraseña para invalidar los JWT emitidos antes
-  token_version     Int                 @default(0)
-  pedidos           pedidos[]
-  reclamos          reclamos[]
-  pagos_registrados pagos[]
-  comprobantes_pago comprobantes_pago[]
+  token_version       Int                   @default(0)
+  pedidos             pedidos[]
+  reclamos            reclamos[]
+  pagos_registrados   pagos[]
+  comprobantes_pago   comprobantes_pago[]
+  tokens_recuperacion tokens_recuperacion[]
 }
 
 enum pedidos_estado {
@@ -247,4 +248,17 @@ model comprobantes_pago {
 
   @@index([pedido_id, fecha_informado], map: "idx_comprobantes_pedido_fecha")
   @@index([usuario_id], map: "idx_comprobantes_usuario")
+}
+
+/// Enlaces de "olvidé mi contraseña". Se guarda solo el SHA-256 del token; vence a los 30 min y es de un solo uso.
+model tokens_recuperacion {
+  id         Int       @id @default(autoincrement())
+  usuario_id Int
+  token_hash String    @unique(map: "uq_tokens_recuperacion_hash") @db.Char(64)
+  expira_en  DateTime  @db.DateTime(0)
+  usado_en   DateTime? @db.DateTime(0)
+  creado_en  DateTime  @default(now()) @db.DateTime(0)
+  usuarios   usuarios  @relation(fields: [usuario_id], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([usuario_id], map: "idx_tokens_recuperacion_usuario")
 }
