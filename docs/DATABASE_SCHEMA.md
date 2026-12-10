@@ -231,4 +231,3 @@ El historial de migraciones vive en `prisma/migrations` desde el 2026-12-10:
 
 - No usar `db push` contra producción: no deja registro en `_prisma_migrations`.
 - `npx prisma generate`: regenera el cliente tras cambiar el schema (ambos comandos anteriores lo hacen automáticamente).
-- `package.json` declara `prisma.seed = "npx ts-node prisma/seed.ts"`, pero `prisma/seed.ts` no está en el repositorio.

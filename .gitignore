@@ -41,8 +41,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-/app/generated/prisma
-
 # Database Seeding y JSON locales
 /prisma/catalogo.json
 /prisma/tratamientos.json
@@ -53,8 +51,6 @@ next-env.d.ts
 /playwright-report/
 /blob-report/
 /playwright/.cache/
-
-
 
 # Claude Code (config local)
 .claude/settings.local.json
