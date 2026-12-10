@@ -74,12 +74,12 @@ export default function CheckoutAction() {
                 </div>
                 {tipoComprobante === "FACTURA_A" && (
                     <p className="text-[9px] text-amber-600 font-bold mt-1.5 bg-amber-50 px-2 py-1 rounded-lg border border-amber-100">
-                        ⚠️ Se sumará el {Math.round(IVA_PORCENTAJE * 100)}% de IVA al total. Transferencia a CBU de Procynter SRL.
+                        ⚠️ Se sumará el {Math.round(IVA_PORCENTAJE * 100)}% de IVA al total.
                     </p>
                 )}
                 {tipoComprobante === "REMITO" && (
                     <p className="text-[9px] text-[#00D1C1] font-bold mt-1.5 bg-[#00D1C1]/5 px-2 py-1 rounded-lg border border-[#00D1C1]/20">
-                        ✓ Sin IVA. Transferencia a CBU del titular.
+                        ✓ Sin IVA.
                     </p>
                 )}
             </div>

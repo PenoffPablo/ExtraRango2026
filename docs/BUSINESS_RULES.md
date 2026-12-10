@@ -4,7 +4,7 @@ Este documento describe el comportamiento **actual** del código: cotización, v
 
 **Fuentes de verdad** (funciones puras, compartidas por la UI y el servidor):
 - `lib/optical-engine.ts`: receta, tratamientos y precios.
-- `lib/cuentas-bancarias.ts`: IVA, totales, descuento, saldo y comprobante.
+- `lib/cuentas-bancarias.ts`: IVA, totales, descuento, saldo, comprobante y cuentas para transferir.
 - `lib/estados-pedido.ts`: máquina de estados.
 - `lib/pedidos.ts`: armado del pedido en el servidor.
 - `lib/getDollar.tsx`: cotización.
@@ -150,6 +150,10 @@ Cálculo:
 - El cliente solo puede informarlo mientras el pedido está `PENDIENTE`, solo en pedidos propios y hasta **5 avisos por pedido** (409 al superar el límite).
 - El número se limpia con `normalizarComprobante` (sin `< > [ ]`). Las notas del cliente son texto libre y ya no contienen el comprobante.
 - El admin ve el historial en el modal del pedido; el vigente se precarga como referencia al registrar el pago.
+
+### Cuentas para transferir
+
+Una cuenta por comprobante (Factura A y Remito), configurada con las variables `NEXT_PUBLIC_CUENTA_*` (ver `.env.example`); en el código no hay datos bancarios. `cuentaBancaria(tipo)` es **fail-closed**: sin titular o sin un CBU de 22 dígitos devuelve `null` y, en lugar de un CBU, el checkout, la confirmación, el perfil y el email del pedido piden los datos por WhatsApp (`AvisoDatosPorWhatsApp`). CUIT, banco, alias y tipo de cuenta son opcionales y no se muestran si están vacíos.
 
 ## 5. Estados del Pedido (`lib/estados-pedido.ts`)
 

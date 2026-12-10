@@ -3,10 +3,11 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { User, Phone, Save, AlertTriangle, Lock, ShoppingBag, Package, Calendar, DollarSign, XCircle, IdCard, MapPin, Building2, Copy, CheckCircle, Clock, FileText, Receipt, ChevronDown, ChevronUp, MessageCircle } from "lucide-react";
 import {
-    CUENTAS_BANCARIAS, type TipoComprobante,
+    cuentaBancaria, type TipoComprobante,
     DESCUENTO_ANTICIPADO_PORCENTAJE, msRestantesDescuento,
     generarLinkWhatsAppPedido, comprobanteVigente, WHATSAPP_EXTRARANGO_DISPLAY
 } from "@/lib/cuentas-bancarias";
+import AvisoDatosPorWhatsApp from "@/components/AvisoDatosPorWhatsApp";
 import { guardarUsuarioLocal, leerUsuarioLocal, useUsuarioLocal } from "@/lib/carrito";
 import { etiquetaEstado } from "@/lib/estados-pedido";
 import { formatoPesos, mensajeError, nombresTratamientos, type PedidoApi } from "@/lib/tipos-api";
@@ -460,7 +461,7 @@ export default function PerfilPage() {
 
                                         {/* SECCIÓN DE PAGO — solo para pedidos pendientes */}
                                         {(pedido.estado === "PENDIENTE" || pedido.estado === "CONFIRMADO") && pedido.tipo_comprobante && (() => {
-                                            const cuenta = CUENTAS_BANCARIAS[pedido.tipo_comprobante as TipoComprobante];
+                                            const cuenta = cuentaBancaria(pedido.tipo_comprobante as TipoComprobante);
                                             const totalBase = Number(pedido.total_ars);
                                             const iva = Number(pedido.monto_iva_ars || 0);
                                             const totalConIva = totalBase + iva;
@@ -516,12 +517,12 @@ export default function PerfilPage() {
                                                             </div>
 
                                                             {/* Datos bancarios */}
-                                                            {cuenta && !estaPagado && (
-                                                                <div className="bg-gray-50 rounded-xl border border-gray-100 p-3 space-y-2">
+                                                            {!estaPagado && (cuenta ? (
+                                                            <div className="bg-gray-50 rounded-xl border border-gray-100 p-3 space-y-2">
                                                                     <div className="flex items-center gap-1.5">
                                                                         {pedido.tipo_comprobante === "FACTURA_A" ? <FileText size={12} className="text-[#1F4E79]" /> : <Receipt size={12} className="text-[#00D1C1]" />}
                                                                         <p className="text-[9px] font-black text-gray-400 uppercase">
-                                                                            {pedido.tipo_comprobante === "FACTURA_A" ? "Factura A — Procynter SRL" : "Remito — Ricardo Impagliazzo"}
+                                                                            {pedido.tipo_comprobante === "FACTURA_A" ? "Factura A" : "Remito"} — datos para transferir
                                                                         </p>
                                                                     </div>
                                                                     <div className="grid grid-cols-2 gap-2 text-[10px]">
@@ -529,10 +530,12 @@ export default function PerfilPage() {
                                                                             <p className="text-gray-400 font-bold uppercase text-[8px]">Titular</p>
                                                                             <p className="font-bold text-gray-700">{cuenta.titular}</p>
                                                                         </div>
+                                                                        {cuenta.banco && (
                                                                         <div>
                                                                             <p className="text-gray-400 font-bold uppercase text-[8px]">Banco</p>
                                                                             <p className="font-bold text-gray-700">{cuenta.banco}</p>
                                                                         </div>
+                                                                        )}
                                                                     </div>
                                                                     {/* CBU copiable */}
                                                                     <div className="bg-white rounded-lg border border-gray-200 px-2.5 py-2">
@@ -552,6 +555,7 @@ export default function PerfilPage() {
                                                                         </div>
                                                                     </div>
                                                                     {/* Alias copiable */}
+                                                                    {cuenta.alias && (
                                                                     <div className="bg-white rounded-lg border border-gray-200 px-2.5 py-2">
                                                                         <div className="flex flex-col gap-1.5">
                                                                             <div className="min-w-0">
@@ -568,8 +572,9 @@ export default function PerfilPage() {
                                                                             </button>
                                                                         </div>
                                                                     </div>
+                                                                    )}
                                                                 </div>
-                                                            )}
+                                                            ) : <AvisoDatosPorWhatsApp pedidoId={pedido.id} />)}
 
                                                             {estaPagado && descuento > 0 && (
                                                                 <div className="bg-green-50 border border-green-200 rounded-xl px-3 py-2">

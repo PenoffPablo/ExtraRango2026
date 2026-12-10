@@ -4,7 +4,6 @@ import {
     emailCambioEstadoCliente, emailPagoRegistradoCliente, emailPedidoCreadoCliente, emailPedidoNuevoAdmin,
     emailReclamoActualizadoCliente, emailsAdmin, programarEnvio,
 } from "@/lib/notificaciones";
-import { CUENTAS_BANCARIAS } from "@/lib/cuentas-bancarias";
 
 const mocks = vi.hoisted(() => ({
     enviarCorreo: vi.fn(),
@@ -30,14 +29,34 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Emails de pedidos", () => {
+    const CBU_FACTURA = "0000003100012345678901";
+    const CBU_REMITO = "0000003100098765432109";
+
     it("la confirmación al cliente trae el total, el monto con descuento y los datos de la cuenta del comprobante elegido", () => {
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_FACTURA_A_TITULAR", "Óptica SRL");
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_FACTURA_A_CBU", CBU_FACTURA);
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_FACTURA_A_ALIAS", "OPTICA.SRL");
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_REMITO_TITULAR", "Otra persona");
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_REMITO_CBU", CBU_REMITO);
         const c = emailPedidoCreadoCliente({ para: "ana@optica.com", nombre: "Ana", pedidoId: 40, cantidadItems: 2, totalConIva: 121000, tipoComprobante: "FACTURA_A" });
         expect(c.asunto).toBe("Recibimos tu pedido #40");
         expect(c.texto).toContain("$121.000,00");
         expect(c.texto).toContain("$108.900,00");
-        expect(c.texto).toContain(CUENTAS_BANCARIAS.FACTURA_A.cbu);
-        expect(c.texto).not.toContain(CUENTAS_BANCARIAS.REMITO.cbu);
+        expect(c.texto).toContain(`CBU: ${CBU_FACTURA}`);
+        expect(c.texto).toContain("Alias: OPTICA.SRL");
+        expect(c.texto).not.toContain("CUIT:"); // campo vacío: no se muestra
+        expect(c.texto).not.toContain(CBU_REMITO);
+        expect(c.texto).not.toContain("WhatsApp");
         expect(c.texto).toContain("https://extrarango.com/perfil");
+    });
+
+    it("sin cuenta configurada no muestra ningún CBU y pide los datos por WhatsApp con el N° de pedido", () => {
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_REMITO_TITULAR", "");
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_REMITO_CBU", "");
+        const c = emailPedidoCreadoCliente({ para: "ana@optica.com", nombre: "Ana", pedidoId: 41, cantidadItems: 1, totalConIva: 1000, tipoComprobante: "REMITO" });
+        expect(c.texto).not.toMatch(/CBU/);
+        expect(c.texto).toContain("WhatsApp al 261 554 2045 indicando el pedido #41");
+        expect(c.html).toContain("https://wa.me/5492615542045");
     });
 
     it("escapa los datos del cliente en el HTML", () => {

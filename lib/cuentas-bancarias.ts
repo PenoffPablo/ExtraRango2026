@@ -1,31 +1,73 @@
 /**
- * Datos de cuentas bancarias para transferencias.
- * 
- * FACTURA_A → Procynter SRL (se aplica 21% IVA)
- * REMITO    → Ricardo Impagliazzo (sin IVA)
- * 
- * CBUs FICTICIOS para desarrollo. Reemplazar con los reales en producción.
+ * Cuentas bancarias para las transferencias: una para Factura A y otra para Remito.
+ *
+ * Se configuran con variables de entorno NEXT_PUBLIC_CUENTA_<FACTURA_A|REMITO>_<CAMPO>
+ * (ver .env.example). Son públicas a propósito: se muestran a cada cliente al pagar.
+ * Next las incrusta al compilar, así que después de cambiarlas hay que redesplegar.
+ *
+ * Una cuenta sin titular o sin un CBU de 22 dígitos se considera NO configurada y
+ * cuentaBancaria() devuelve null: la web y los emails piden los datos por WhatsApp
+ * en lugar de mostrar un CBU inválido.
  */
-export const CUENTAS_BANCARIAS = {
-    FACTURA_A: {
-        titular: "Procynter SRL",
-        cuit: "30-71234567-9",
-        banco: "Banco Nación Argentina",
-        cbu: "0110599940059941000215",
-        alias: "PROCYNTER.OPTICA.SRL",
-        tipo_cuenta: "Cuenta Corriente en Pesos",
-    },
-    REMITO: {
-        titular: "Ricardo Impagliazzo",
-        cuit: "20-28345678-3",
-        banco: "Banco Galicia",
-        cbu: "0070055830004036263016",
-        alias: "RICARDO.OPTICA.GAL",
-        tipo_cuenta: "Caja de Ahorro en Pesos",
-    },
-} as const;
+export interface CuentaBancaria {
+    titular: string;
+    cuit: string;
+    banco: string;
+    cbu: string;
+    alias: string;
+    tipo_cuenta: string;
+}
 
 export type TipoComprobante = "FACTURA_A" | "REMITO";
+
+type DatosCuenta = Partial<Record<keyof CuentaBancaria, string | undefined>>;
+
+export function armarCuentaBancaria(datos: DatosCuenta): CuentaBancaria | null {
+    const limpio = (v?: string) => (v ?? "").trim();
+    const titular = limpio(datos.titular);
+    const cbu = limpio(datos.cbu).replace(/[\s-]/g, "");
+    if (!titular || !/^\d{22}$/.test(cbu)) return null;
+    return {
+        titular,
+        cbu,
+        cuit: limpio(datos.cuit),
+        banco: limpio(datos.banco),
+        alias: limpio(datos.alias),
+        tipo_cuenta: limpio(datos.tipo_cuenta),
+    };
+}
+
+// Cada variable se escribe completa (process.env.NEXT_PUBLIC_...) para que Next la incruste en el navegador.
+export function cuentaBancaria(tipo: TipoComprobante): CuentaBancaria | null {
+    if (tipo === "FACTURA_A") {
+        return armarCuentaBancaria({
+            titular: process.env.NEXT_PUBLIC_CUENTA_FACTURA_A_TITULAR,
+            cuit: process.env.NEXT_PUBLIC_CUENTA_FACTURA_A_CUIT,
+            banco: process.env.NEXT_PUBLIC_CUENTA_FACTURA_A_BANCO,
+            cbu: process.env.NEXT_PUBLIC_CUENTA_FACTURA_A_CBU,
+            alias: process.env.NEXT_PUBLIC_CUENTA_FACTURA_A_ALIAS,
+            tipo_cuenta: process.env.NEXT_PUBLIC_CUENTA_FACTURA_A_TIPO,
+        });
+    }
+    return armarCuentaBancaria({
+        titular: process.env.NEXT_PUBLIC_CUENTA_REMITO_TITULAR,
+        cuit: process.env.NEXT_PUBLIC_CUENTA_REMITO_CUIT,
+        banco: process.env.NEXT_PUBLIC_CUENTA_REMITO_BANCO,
+        cbu: process.env.NEXT_PUBLIC_CUENTA_REMITO_CBU,
+        alias: process.env.NEXT_PUBLIC_CUENTA_REMITO_ALIAS,
+        tipo_cuenta: process.env.NEXT_PUBLIC_CUENTA_REMITO_TIPO,
+    });
+}
+
+/** Datos de la cuenta como pares [etiqueta, valor], sin los campos vacíos. */
+export function filasCuentaBancaria(cuenta: CuentaBancaria): [string, string][] {
+    const filas: [string, string][] = [
+        ["Titular", cuenta.titular], ["CUIT", cuenta.cuit], ["Banco", cuenta.banco],
+        ["Cuenta", cuenta.tipo_cuenta], ["CBU", cuenta.cbu], ["Alias", cuenta.alias],
+    ];
+    return filas.filter(([, v]) => v !== "");
+}
+
 
 /** Porcentaje de IVA que se aplica cuando el cliente solicita Factura A */
 export const IVA_PORCENTAJE = 0.21;

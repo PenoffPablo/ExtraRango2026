@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { Check, ArrowRight, ClipboardCheck, Copy, CheckCircle, Clock, FileText, Receipt, Building2, MessageCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
-    CUENTAS_BANCARIAS, type TipoComprobante,
+    cuentaBancaria, type TipoComprobante,
     DESCUENTO_ANTICIPADO_PORCENTAJE, DESCUENTO_HORAS_LIMITE,
     generarLinkWhatsAppPedido, WHATSAPP_EXTRARANGO_DISPLAY
 } from "@/lib/cuentas-bancarias";
+import AvisoDatosPorWhatsApp from "@/components/AvisoDatosPorWhatsApp";
 
 interface SuccessModalProps {
     pedidoId: string;
@@ -34,7 +35,7 @@ export default function SuccessModal({ pedidoId, tipoComprobante, totalArs, mont
         router.push("/perfil");
     };
 
-    const cuenta = tipoComprobante ? CUENTAS_BANCARIAS[tipoComprobante] : null;
+    const cuenta = tipoComprobante ? cuentaBancaria(tipoComprobante) : null;
     const montoTotal = (totalArs || 0) + (montoIvaArs || 0);
     const montoConDescuento = montoTotal * (1 - DESCUENTO_ANTICIPADO_PORCENTAJE);
 
@@ -112,7 +113,7 @@ export default function SuccessModal({ pedidoId, tipoComprobante, totalArs, mont
                     )}
 
                     {/* SECCIÓN DE PAGO POR TRANSFERENCIA */}
-                    {cuenta && (
+                    {tipoComprobante && (
                         <div className="w-full text-left space-y-3 mb-5">
                             {/* Tipo de comprobante badge */}
                             <div className={`flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-black uppercase ${
@@ -153,6 +154,7 @@ export default function SuccessModal({ pedidoId, tipoComprobante, totalArs, mont
                             </div>
 
                             {/* Datos bancarios */}
+                            {cuenta ? (
                             <div className="bg-gray-50 rounded-2xl border border-gray-100 p-4 space-y-3">
                                 <div className="flex items-center gap-2 mb-2">
                                     <Building2 size={14} className="text-gray-400" />
@@ -166,18 +168,24 @@ export default function SuccessModal({ pedidoId, tipoComprobante, totalArs, mont
                                             <p className="text-sm font-black text-gray-800">{cuenta.titular}</p>
                                         </div>
                                     </div>
+                                    {cuenta.cuit && (
                                     <div>
                                         <p className="text-[9px] font-bold text-gray-400 uppercase">CUIT</p>
                                         <p className="text-sm font-bold text-gray-700 font-mono">{cuenta.cuit}</p>
                                     </div>
+                                    )}
+                                    {cuenta.banco && (
                                     <div>
                                         <p className="text-[9px] font-bold text-gray-400 uppercase">Banco</p>
                                         <p className="text-sm font-bold text-gray-700">{cuenta.banco}</p>
                                     </div>
+                                    )}
+                                    {cuenta.tipo_cuenta && (
                                     <div>
                                         <p className="text-[9px] font-bold text-gray-400 uppercase">Tipo de cuenta</p>
                                         <p className="text-sm font-bold text-gray-700">{cuenta.tipo_cuenta}</p>
                                     </div>
+                                    )}
 
                                     {/* CBU con botón copiar */}
                                     <div className="bg-white rounded-xl border border-gray-200 p-3">
@@ -200,6 +208,7 @@ export default function SuccessModal({ pedidoId, tipoComprobante, totalArs, mont
                                     </div>
 
                                     {/* Alias con botón copiar */}
+                                    {cuenta.alias && (
                                     <div className="bg-white rounded-xl border border-gray-200 p-3">
                                         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                                             <div className="min-w-0">
@@ -218,8 +227,10 @@ export default function SuccessModal({ pedidoId, tipoComprobante, totalArs, mont
                                             </button>
                                         </div>
                                     </div>
+                                    )}
                                 </div>
                             </div>
+                            ) : <AvisoDatosPorWhatsApp pedidoId={pedidoId} />}
 
                             <p className="text-[9px] text-gray-400 text-center font-medium leading-relaxed">
                                 Una vez realizada la transferencia, nuestro equipo verificará el pago y actualizará el estado de tu pedido.
@@ -227,7 +238,7 @@ export default function SuccessModal({ pedidoId, tipoComprobante, totalArs, mont
                         </div>
                     )}
 
-                    {!cuenta && (
+                    {!tipoComprobante && (
                         <p className="text-gray-500 text-sm leading-relaxed mb-6 px-2">
                             Tu pedido ha sido creado con éxito y ya se encuentra en nuestro sistema para ser procesado.
                         </p>

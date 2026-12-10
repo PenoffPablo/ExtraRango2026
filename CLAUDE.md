@@ -48,6 +48,7 @@ Antes de dar una tarea por terminada: `npm run lint`, `npx tsc --noEmit` y `npx 
 - `APP_URL` — URL pública (sin barra final) para los enlaces de los emails. Obligatoria en producción; nunca armar URLs con cabeceras del request.
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` — envío de emails (`lib/email.ts`). Sin ellas no se envía nada: en desarrollo el email se imprime en la consola.
 - `ADMIN_EMAIL` — destinatarios (separados por coma) de los avisos internos de `lib/notificaciones.ts`.
+- `NEXT_PUBLIC_CUENTA_{FACTURA_A,REMITO}_{TITULAR,CUIT,BANCO,CBU,ALIAS,TIPO}` — cuentas para las transferencias (públicas, se incrustan al compilar: redesplegar tras cambiarlas). Sin titular o sin CBU de 22 dígitos la cuenta no se muestra y se piden los datos por WhatsApp. Nunca poner datos bancarios en el código.
 
 ## Estructura
 
@@ -68,7 +69,7 @@ components/                # UI cliente (RecetaModal, Cart, CheckoutConfirmModal
   __tests__/               # tests Vitest
 lib/
   optical-engine.ts        # ★ motor de reglas ópticas, tratamientos y precios (funciones puras)
-  cuentas-bancarias.ts     # ★ IVA, totales, descuento anticipado, saldo, comprobante, WhatsApp
+  cuentas-bancarias.ts     # ★ IVA, totales, descuento anticipado, saldo, comprobante, WhatsApp, cuentaBancaria()
   pedidos.ts               # ★ armado del pedido en servidor (Zod + recálculo desde BD)
   estados-pedido.ts        # máquina de estados de pedidos y estados de reclamo
   auth.ts                  # crearToken / verificarToken / verificarAdmin (BD + token_version)
@@ -130,7 +131,7 @@ e2e/                       # Playwright
 
 - Tests unitarios y de API/UI en `components/__tests__/` (Vitest). E2E en `e2e/` (Playwright).
 - Archivos de test: `SecurityAndBusinessRules.test.ts` (motor óptico y reglas fiscales), `PedidosRoute.test.ts` (`/api/pedidos`), `PagosRoute.test.ts` (`/api/admin/pagos`), `RutasSeguridad.test.ts` y `RevisionSeguridad.test.ts` (estados, cancelación, comprobante, perfil, login, productos, vista previa, JWT), `GetDollar.test.ts` (cotización), `AdminProductosRoute.test.ts`, `RecetaModal.test.tsx` (UI de configuración), `RecetaLogica.test.ts` (lógica pura de la receta), `RecuperacionPassword.test.ts` (olvidé mi contraseña), `Notificaciones.test.ts` (emails automáticos), `Cart.test.tsx` y `CheckoutFlow.test.tsx`.
-- Verificación: `npx vitest run` (una pasada). Estado de la última pasada registrada (2026-12-10): 255 pasan, 0 `it.fails`, 0 `it.todo`. Lint y `tsc` sin errores ni warnings.
+- Verificación: `npx vitest run` (una pasada). Estado de la última pasada registrada (2026-12-10): 259 pasan, 0 `it.fails`, 0 `it.todo`. Lint y `tsc` sin errores ni warnings.
 - **Bugs conocidos**: se registran con `it.fails(...)` y el comentario `// BUG conocido: ver auditoría`. Al corregir el bug, el `it.fails` se convierte en un `it` normal en el mismo cambio.
 - Toda regla de negocio nueva o bug corregido **requiere test**. Para precios, comparar valores numéricos (`Number(...)`), no texto con formato local.
 - E2E en `e2e/checkout.spec.ts` (registro → configuración → carrito → pedido).

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
     DESCUENTO_ANTICIPADO_PORCENTAJE, DESCUENTO_HORAS_LIMITE, IVA_PORCENTAJE,
     generarLinkWhatsAppPedido, comprobanteVigente, normalizarComprobante, WHATSAPP_EXTRARANGO_NUMERO,
@@ -461,5 +461,35 @@ describe('Seguridad y Reglas de Negocio - Tests Unitarios', () => {
             expect(puedeTransicionar('ENVIADO', 'CANCELADO')).toBe(false);
             expect(puedeTransicionar(null, 'PENDIENTE')).toBe(false);
         });
+    });
+});
+
+describe("Cuentas bancarias configurables (fail-closed)", () => {
+    it("sin titular o sin un CBU de 22 dígitos la cuenta no se muestra", async () => {
+        const { armarCuentaBancaria } = await import("@/lib/cuentas-bancarias");
+        expect(armarCuentaBancaria({})).toBeNull();
+        expect(armarCuentaBancaria({ titular: "Óptica SRL" })).toBeNull();
+        expect(armarCuentaBancaria({ titular: "  ", cbu: "0000003100012345678901" })).toBeNull();
+        expect(armarCuentaBancaria({ titular: "Óptica SRL", cbu: "123" })).toBeNull();
+        expect(armarCuentaBancaria({ titular: "Óptica SRL", cbu: "00000031000123456789012" })).toBeNull();
+        expect(armarCuentaBancaria({ titular: "Óptica SRL", cbu: "000000310001234567890A" })).toBeNull();
+    });
+
+    it("con titular y CBU válido la arma (quita espacios y guiones del CBU) y deja vacíos los opcionales", async () => {
+        const { armarCuentaBancaria, filasCuentaBancaria } = await import("@/lib/cuentas-bancarias");
+        const cuenta = armarCuentaBancaria({ titular: " Óptica SRL ", cbu: "0000003-1000 12345678901", alias: "OPTICA.SRL" });
+        expect(cuenta).toEqual({ titular: "Óptica SRL", cbu: "0000003100012345678901", cuit: "", banco: "", alias: "OPTICA.SRL", tipo_cuenta: "" });
+        expect(filasCuentaBancaria(cuenta!).map(([k]) => k)).toEqual(["Titular", "CBU", "Alias"]);
+    });
+
+    it("cuentaBancaria lee cada comprobante de sus propias variables", async () => {
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_FACTURA_A_TITULAR", "Óptica SRL");
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_FACTURA_A_CBU", "0000003100012345678901");
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_REMITO_TITULAR", "");
+        vi.stubEnv("NEXT_PUBLIC_CUENTA_REMITO_CBU", "");
+        const { cuentaBancaria } = await import("@/lib/cuentas-bancarias");
+        expect(cuentaBancaria("FACTURA_A")?.titular).toBe("Óptica SRL");
+        expect(cuentaBancaria("REMITO")).toBeNull();
+        vi.unstubAllEnvs();
     });
 });

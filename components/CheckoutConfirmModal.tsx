@@ -6,9 +6,10 @@ import {
     Clock, Building2, Package, Eye, Layers, X
 } from "lucide-react";
 import {
-    CUENTAS_BANCARIAS, type TipoComprobante,
+    cuentaBancaria, type TipoComprobante,
     IVA_PORCENTAJE, DESCUENTO_ANTICIPADO_PORCENTAJE, DESCUENTO_HORAS_LIMITE
 } from "@/lib/cuentas-bancarias";
+import AvisoDatosPorWhatsApp from "@/components/AvisoDatosPorWhatsApp";
 import { aItemPedido, leerUsuarioLocal, useCarrito, vaciarCarrito } from "@/lib/carrito";
 
 interface CheckoutConfirmModalProps {
@@ -40,7 +41,7 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
     const [comprobanteTransferencia, setComprobanteTransferencia] = useState("");
     const [idempotencyKey] = useState(() => crypto.randomUUID());
 
-    const cuenta = CUENTAS_BANCARIAS[tipoComprobante];
+    const cuenta = cuentaBancaria(tipoComprobante);
     const itemsPedido = cartItems.map(aItemPedido);
     const firmaItems = JSON.stringify(itemsPedido);
 
@@ -361,6 +362,7 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
                             {tipoComprobante === "FACTURA_A" ? `Factura A — Con IVA ${Math.round(IVA_PORCENTAJE * 100)}%` : "Remito — Sin IVA"}
                         </div>
 
+                        {cuenta ? (
                         <div className="bg-gray-50 rounded-2xl border border-gray-100 p-3 md:p-4 space-y-3">
                             {/* Info del titular */}
                             <div className="grid grid-cols-2 gap-2 md:gap-3">
@@ -368,18 +370,24 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
                                     <p className="text-[8px] font-black text-gray-400 uppercase tracking-wider">Titular</p>
                                     <p className="text-sm font-black text-gray-800">{cuenta.titular}</p>
                                 </div>
+                                {cuenta.cuit && (
                                 <div>
                                     <p className="text-[8px] font-black text-gray-400 uppercase tracking-wider">CUIT</p>
                                     <p className="text-sm font-bold text-gray-700 font-mono">{cuenta.cuit}</p>
                                 </div>
+                                )}
+                                {cuenta.banco && (
                                 <div>
                                     <p className="text-[8px] font-black text-gray-400 uppercase tracking-wider">Banco</p>
                                     <p className="text-sm font-bold text-gray-700">{cuenta.banco}</p>
                                 </div>
+                                )}
+                                {cuenta.tipo_cuenta && (
                                 <div>
                                     <p className="text-[8px] font-black text-gray-400 uppercase tracking-wider">Tipo de Cuenta</p>
                                     <p className="text-sm font-bold text-gray-700">{cuenta.tipo_cuenta}</p>
                                 </div>
+                                )}
                             </div>
 
                             {/* CBU copiable */}
@@ -403,6 +411,7 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
                             </div>
 
                             {/* Alias copiable */}
+                            {cuenta.alias && (
                             <div className="bg-white rounded-xl border border-gray-200 px-3 md:px-4 py-3">
                                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                                     <div className="min-w-0">
@@ -421,7 +430,9 @@ export default function CheckoutConfirmModal({ tipoComprobante, metodoEnvio, onC
                                     </button>
                                 </div>
                             </div>
+                            )}
                         </div>
+                        ) : <AvisoDatosPorWhatsApp />}
 
                         {/* Campo Comprobante de Transferencia */}
                         <div className="bg-white rounded-2xl border-2 border-dashed border-[#00D1C1]/60 p-4 space-y-2 mt-4 shadow-sm">

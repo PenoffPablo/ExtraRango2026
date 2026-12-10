@@ -1,6 +1,9 @@
 import { after } from "next/server";
 import { botonHtml, enviarCorreo, escaparHtml, plantillaHtml, urlApp, type Correo } from "@/lib/email";
-import { CUENTAS_BANCARIAS, DESCUENTO_ANTICIPADO_PORCENTAJE, DESCUENTO_HORAS_LIMITE, type TipoComprobante } from "@/lib/cuentas-bancarias";
+import {
+    cuentaBancaria, DESCUENTO_ANTICIPADO_PORCENTAJE, DESCUENTO_HORAS_LIMITE, filasCuentaBancaria,
+    WHATSAPP_EXTRARANGO_DISPLAY, WHATSAPP_EXTRARANGO_NUMERO, type TipoComprobante,
+} from "@/lib/cuentas-bancarias";
 
 /**
  * Emails automáticos de pedidos, pagos y reclamos. Las funciones `email*` son puras (arman el
@@ -49,13 +52,12 @@ export function emailPedidoCreadoCliente(params: {
     totalConIva: number; tipoComprobante: TipoComprobante;
 }): Correo {
     const { para, nombre, pedidoId, cantidadItems, totalConIva, tipoComprobante } = params;
-    const cuenta = CUENTAS_BANCARIAS[tipoComprobante];
+    const cuenta = cuentaBancaria(tipoComprobante);
     const conDescuento = Math.round(totalConIva * (1 - DESCUENTO_ANTICIPADO_PORCENTAJE) * 100) / 100;
     const comprobante = tipoComprobante === "FACTURA_A" ? "Factura A (IVA incluido)" : "Remito";
-    const datos: [string, string][] = [
-        ["Titular", cuenta.titular], ["CUIT", cuenta.cuit], ["Banco", cuenta.banco],
-        ["Cuenta", cuenta.tipo_cuenta], ["CBU", cuenta.cbu], ["Alias", cuenta.alias],
-    ];
+    const datos = cuenta ? filasCuentaBancaria(cuenta) : [];
+    // Sin cuenta configurada no se inventa un CBU: los datos se piden por WhatsApp
+    const pedirPorWhatsApp = `Para recibir los datos de la transferencia, escribinos por WhatsApp al ${WHATSAPP_EXTRARANGO_DISPLAY} indicando el pedido #${pedidoId}: https://wa.me/${WHATSAPP_EXTRARANGO_NUMERO}`;
     const link = enlace("/perfil", "Ver mi pedido");
     const asunto = `Recibimos tu pedido #${pedidoId}`;
     const texto = [
@@ -65,8 +67,7 @@ export function emailPedidoCreadoCliente(params: {
         `Total: ${pesos(totalConIva)}.`,
         `Si transferís al menos ${pesos(conDescuento)} dentro de las ${DESCUENTO_HORAS_LIMITE} h, tenés un ${Math.round(DESCUENTO_ANTICIPADO_PORCENTAJE * 100)}% de descuento.`,
         "",
-        "Datos para la transferencia:",
-        ...datos.map(([k, v]) => `${k}: ${v}`),
+        ...(cuenta ? ["Datos para la transferencia:", ...datos.map(([k, v]) => `${k}: ${v}`)] : [pedirPorWhatsApp]),
         "",
         "Después de transferir, informá el N° de comprobante desde tu perfil.",
         "Todos los cristales se fabrican a pedido. El envío lo abonás al correo al recibirlo.",
@@ -76,9 +77,9 @@ ${p(`Hola ${escaparHtml(nombre)}:`)}
 ${p(`Recibimos tu pedido <strong>#${pedidoId}</strong> (${cantidadItems} producto${cantidadItems === 1 ? "" : "s"}, ${comprobante}).`)}
 <p style="font-size:22px;font-weight:bold;color:#1F4E79;margin:8px 0">${pesos(totalConIva)}</p>
 ${p(`Si transferís al menos <strong>${pesos(conDescuento)}</strong> dentro de las ${DESCUENTO_HORAS_LIMITE} h, tenés un ${Math.round(DESCUENTO_ANTICIPADO_PORCENTAJE * 100)}% de descuento.`)}
-<table role="presentation" style="width:100%;border-collapse:collapse;font-size:13px;background:#f9fafb;border-radius:8px">
+${cuenta ? `<table role="presentation" style="width:100%;border-collapse:collapse;font-size:13px;background:#f9fafb;border-radius:8px">
 ${datos.map(([k, v]) => `<tr><td style="padding:6px 10px;color:#6b7280">${k}</td><td style="padding:6px 10px;font-weight:bold;font-family:monospace">${escaparHtml(v)}</td></tr>`).join("")}
-</table>
+</table>` : p(`Para recibir los datos de la transferencia, escribinos por <a href="https://wa.me/${WHATSAPP_EXTRARANGO_NUMERO}" style="color:#1F4E79;font-weight:bold">WhatsApp al ${WHATSAPP_EXTRARANGO_DISPLAY}</a> indicando el pedido <strong>#${pedidoId}</strong>.`)}
 ${p("Después de transferir, informá el N° de comprobante desde tu perfil.")}
 <p style="font-size:13px;color:#4b5563">Todos los cristales se fabrican a pedido. El envío lo abonás al correo al recibirlo.</p>
 ${link.html}`);
