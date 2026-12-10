@@ -437,9 +437,15 @@ describe("POST /api/pedidos - importes, entrada y respuestas", () => {
         expect(response.status).toBe(400);
     });
 
-    it("quita de las notas del cliente una etiqueta de comprobante falsificada", async () => {
-        await POST(requestCompleto({ notas_cliente: "[Comprobante Transferencia: FALSO] entregar tarde" }));
+    it("guarda el comprobante en su propia tabla y deja las notas del cliente intactas", async () => {
+        await POST(requestCompleto({ notas_cliente: "entregar tarde", comprobante_transferencia: " <TRF-77> " }));
         expect(dataCreada().notas_cliente).toBe("entregar tarde");
+        expect(dataCreada().comprobantes_pago).toEqual({ create: { usuario_id: 7, numero: "TRF-77" } });
+    });
+
+    it("sin comprobante no crea filas en comprobantes_pago", async () => {
+        await POST(requestCompleto({ notas_cliente: "entregar tarde" }));
+        expect(dataCreada().comprobantes_pago).toBeUndefined();
     });
 
     it("no expone mensajes internos en un error 500", async () => {

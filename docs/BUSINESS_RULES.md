@@ -129,9 +129,11 @@ Los mensajes de error están en español.
 ### 4.2 Descuento anticipado del 10% (`calcularDescuentoAnticipado`)
 Se evalúa al **registrar un pago** en `POST /api/admin/pagos` y se otorga una sola vez si se cumplen todas estas condiciones:
 1. No se aplicó antes.
-2. El pago se registra **dentro de las 24 h desde `fecha_pedido`, inclusive** (`esDescuentoVigente`). El perfil del cliente usa la misma función para su cuenta regresiva.
-3. Lo pagado acumulado es **≥ 90% del total con IVA − $1** (tolerancia `TOLERANCIA_PAGO_ARS`).
-4. Lo pagado acumulado es **menor que el total con IVA**. Quien paga el 100% no recibe descuento.
+2. Cuenta lo **transferido dentro de las 24 h desde `fecha_pedido`, inclusive**, según la **fecha real de cada transferencia** (`pagos.fecha_transferencia`, que carga el admin), no la fecha en que se registra el pago (`montoPagadoEnPlazo` + `esDescuentoVigente`). Si un pago no tiene fecha de transferencia se usa `fecha_pago`. El perfil del cliente usa `esDescuentoVigente` para su cuenta regresiva.
+3. Lo transferido a tiempo es **≥ 90% del total con IVA − $1** (tolerancia `TOLERANCIA_PAGO_ARS`).
+4. Lo transferido a tiempo **y** el total pagado acumulado son **menores que el total con IVA**. Quien paga el 100% no recibe descuento, aunque parte de ese 100% se haya registrado antes (pagos cargados en desorden).
+
+La fecha de la transferencia es obligatoria en el formulario del admin: arranca **vacía** para que se copie del extracto bancario (si se precargara la hora actual, un registro tardío haría perder el descuento) y se interpreta siempre en **hora de Argentina** (UTC−3, `fechaLocalArgentinaAIso`), sin importar la zona horaria de la computadora. Si un pago llega a la API sin fecha, se toma el momento del registro. La API la valida con `validarFechaTransferencia`: no puede estar en el futuro ni ser anterior al pedido (10 minutos de margen por desfase de relojes).
 
 Cálculo:
 - El IVA se aplica antes del descuento.
@@ -144,9 +146,10 @@ Cálculo:
 - Si el pedido queda saldado y estaba `PENDIENTE`, pasa automáticamente a `CONFIRMADO`.
 
 ### 4.4 Comprobante de transferencia
-- El número se guarda como etiqueta `[Comprobante Transferencia: …]` al inicio de `notas_cliente`.
-- El cliente solo puede informarlo o reemplazarlo mientras el pedido está `PENDIENTE`.
-- El texto libre de las notas no puede imitar la etiqueta: se elimina al guardar.
+- Cada número que informa el cliente se guarda como una fila de la tabla `comprobantes_pago` (al crear el pedido o con `PATCH /api/usuario/pedidos/[id]/comprobante`). No se sobrescribe: queda el historial y el vigente es el último (`comprobanteVigente`).
+- El cliente solo puede informarlo mientras el pedido está `PENDIENTE`, solo en pedidos propios y hasta **5 avisos por pedido** (409 al superar el límite).
+- El número se limpia con `normalizarComprobante` (sin `< > [ ]`). Las notas del cliente son texto libre y ya no contienen el comprobante.
+- El admin ve el historial en el modal del pedido; el vigente se precarga como referencia al registrar el pago.
 
 ## 5. Estados del Pedido (`lib/estados-pedido.ts`)
 

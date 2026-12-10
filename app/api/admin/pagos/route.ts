@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import db from "@/lib/db";
 import { verificarAdmin } from "@/lib/auth";
-import { calcularDescuentoAnticipado, calcularSaldoPendiente } from "@/lib/cuentas-bancarias";
+import {
+    calcularDescuentoAnticipado, calcularSaldoPendiente, montoPagadoEnPlazo, validarFechaTransferencia,
+} from "@/lib/cuentas-bancarias";
 import { leerJson, parsearId, primerError, z } from "@/lib/validacion";
 
 const pagoSchema = z.object({
@@ -11,6 +13,8 @@ const pagoSchema = z.object({
     metodo_pago: z.string().trim().min(1).max(50).optional(),
     referencia: z.string().trim().max(100).optional(),
     notas: z.string().trim().max(500).optional(),
+    /** Fecha y hora real de la transferencia (ISO 8601). Si falta, se toma el momento del registro. */
+    fecha_transferencia: z.iso.datetime({ offset: true, message: "La fecha de la transferencia no es válida." }).optional(),
 });
 
 const ESTADOS_SIN_PAGOS = new Set(["CANCELADO"]);
@@ -33,12 +37,18 @@ export async function POST(req: Request) {
         }
         const { pedido_id, monto_ars, metodo_pago, referencia, notas } = parsed.data;
 
-        const pedido = await db.pedidos.findUnique({ where: { id: pedido_id }, select: { id: true, estado: true } });
+        const pedido = await db.pedidos.findUnique({ where: { id: pedido_id }, select: { id: true, estado: true, fecha_pedido: true } });
         if (!pedido) {
             return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
         }
         if (pedido.estado && ESTADOS_SIN_PAGOS.has(pedido.estado)) {
             return NextResponse.json({ error: "No se pueden registrar pagos en un pedido cancelado." }, { status: 409 });
+        }
+
+        const fechaTransferencia = parsed.data.fecha_transferencia ? new Date(parsed.data.fecha_transferencia) : new Date();
+        const errorFecha = validarFechaTransferencia(fechaTransferencia, pedido.fecha_pedido ?? new Date(0));
+        if (errorFecha) {
+            return NextResponse.json({ error: errorFecha }, { status: 400 });
         }
 
         const resultado = await db.$transaction(async (tx) => {
@@ -58,6 +68,7 @@ export async function POST(req: Request) {
                     metodo_pago: metodo_pago || null,
                     referencia: referencia || null,
                     notas: notas || null,
+                    fecha_transferencia: fechaTransferencia,
                     registrado_por: admin.id,
                 },
             });
@@ -66,11 +77,16 @@ export async function POST(req: Request) {
             const totalPagado = Number(actualizado.total_pagado_ars ?? 0);
             let descuento = Number(actualizado.descuento_anticipado ?? 0);
 
+            // M9: el descuento depende de CUÁNDO transfirió el cliente, no de cuándo se registra el pago
+            const pagosDelPedido = await tx.pagos.findMany({
+                where: { pedido_id },
+                select: { monto_ars: true, fecha_transferencia: true, fecha_pago: true },
+            });
             const descuentoNuevo = calcularDescuentoAnticipado({
                 totalConIva,
+                pagadoEnPlazo: montoPagadoEnPlazo(pagosDelPedido, actualizado.fecha_pedido ?? new Date(0)),
                 totalPagado,
                 descuentoYaAplicado: descuento,
-                fechaPedido: actualizado.fecha_pedido ?? new Date(0),
             });
 
             const saldo = calcularSaldoPendiente(totalConIva, totalPagado, descuento + descuentoNuevo);

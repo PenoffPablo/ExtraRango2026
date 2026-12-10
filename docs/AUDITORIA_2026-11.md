@@ -50,7 +50,7 @@ Cada hallazgo resuelto tiene un test que lo cubre. Para reportar bugs nuevos, ve
 | M6 | PUT admin de pedidos/reclamos sin Zod ni máquina de estados. | ✅ Resuelto | `lib/estados-pedido.ts` con transiciones válidas (409 si no corresponde) y `updateMany` condicional. |
 | M7 | Race condition en la cancelación. | ✅ Resuelto | `updateMany` condicionado a `PENDIENTE`. El cliente no puede cancelar si ya hay pagos registrados. |
 | M8 | Borde de 24 h inconsistente. | ✅ Resuelto | `esDescuentoVigente()` / `msRestantesDescuento()` son comunes al admin y al perfil, y la oferta vale hasta las 24 h inclusive. |
-| M9 | El descuento se mide al registrar el pago, no a la fecha de la transferencia. | ⏳ Pendiente | Hace falta que el admin cargue la fecha real de la transferencia (`pagos.fecha_transferencia`). |
+| M9 | El descuento se mide al registrar el pago, no a la fecha de la transferencia. | ✅ Resuelto (2026-12-10) | El admin carga la fecha real (`pagos.fecha_transferencia`, validada) y el descuento suma solo lo transferido dentro de las 24 h (`montoPagadoEnPlazo`). |
 | M10 | Las heurísticas por nombre fallaban ("AR-Blue", "Blueline", polarizado). | ✅ Resuelto | Regex con límites de palabra y la categoría Polarizado. *Mejora futura:* flags `incluye_ar`/`es_blue`/`es_solar` en `productos`. |
 | M11 | Límites `null` aceptaban cualquier receta. | ✅ Resuelto | El motor rechaza esos productos (fail-closed) y el admin exige esfera y cilindro al crear o editar. |
 | M12 | `eje_prisma` 0–360 y prisma negativo sin validar. | ✅ Resuelto | `validarPrisma()`: prisma de 0 a 20Δ y base entera de 0° a 360°. |
@@ -65,15 +65,15 @@ Cada hallazgo resuelto tiene un test que lo cubre. Para reportar bugs nuevos, ve
 | :-: | :--- | :--- | :--- |
 | B1 | Enumeración de usuarios. | ✅ Resuelto | El login compara contra un hash ficticio. El registro responde con un mensaje genérico (409). |
 | B2 | bcrypt coste 10; contraseñas de más de 72 bytes. | ✅ Resuelto | `lib/passwords.ts`: coste 12 y máximo de 72 bytes. |
-| B3 | El comprobante es reescribible y vive en `notas_cliente`. | 🟡 Parcial | Solo se puede informar en `PENDIENTE` y el texto libre no puede imitar la etiqueta. *Pendiente:* tabla propia `comprobantes_pago`. |
+| B3 | El comprobante es reescribible y vive en `notas_cliente`. | ✅ Resuelto (2026-12-10) | Tabla `comprobantes_pago` con historial (no se sobrescribe), solo en `PENDIENTE`, solo pedidos propios y máximo 5 avisos por pedido. No había etiquetas en producción para migrar. |
 | B4 | `envios/cotizar` sin Zod. | ✅ Resuelto | Zod, formato CP/CPA y límite de frecuencia. |
 | B5 | El PUT de perfil borraba campos omitidos. | ✅ Resuelto | Lo omitido no se toca; lo vacío se borra. |
 | B6 | Factor `*1.21` hardcodeado. | ✅ Resuelto | Se usa `IVA_PORCENTAJE`. |
 | B7 | El % pagado no contemplaba IVA. | ✅ Resuelto | Se calcula sobre el total con IVA. |
 | B8 | 68 errores de lint. | ✅ Resuelto | `npm run lint`: 0 errores y 0 warnings. |
-| B9 | `RecetaModal.tsx` de 1006 líneas. | 🟡 Parcial | Bajó a 676 líneas, con la validación delegada al motor. *Pendiente:* separar en subcomponentes. |
+| B9 | `RecetaModal.tsx` de 1006 líneas. | ✅ Resuelto (2026-12-10) | 278 líneas. Subcomponentes en `components/receta/` (`CamposReceta`, `MedidasArmazon`, `SelectorTratamientos`, `ResumenPrecio`) y lógica pura testeada en `logica.ts`. |
 | B10 | `middleware.ts` deprecado. | ✅ Resuelto | Migrado a `proxy.ts`. |
-| B11 | Sin paginación en listados admin. | 🟡 Parcial | Tope de 500 registros. *Pendiente:* paginación real en la UI. |
+| B11 | Sin paginación en listados admin. | ✅ Resuelto (2026-12-10) | Pedidos y reclamos paginados en el servidor (`?pagina=&por_pagina=`, 25 por defecto, máx. 100) con filtro por estado y búsqueda de pedidos por N°, cliente o email (`lib/paginacion.ts`). |
 | B12 | Índices faltantes. | ✅ Resuelto | Pedidos (usuario+estado, estado+fecha), reclamos (estado+fecha), pagos (pedido+fecha) y productos (línea+nombre). |
 
 ### Encontrados durante la corrección
@@ -112,7 +112,7 @@ Todos se corrigieron y tienen tests en `RevisionSeguridad.test.ts` y `PedidosRou
 **Aplicada el 2026-11-28** con `npx prisma db push --accept-data-loss` sobre la base de producción (Hostinger). Antes se exportó un backup JSON de todas las tablas, con su DDL, en `../ExtraRango-backups/backup_pre_migracion_2026-11-28.json` (incluye los 11 valores de `stock_actual` distintos de 0). Verificado después: el schema quedó en sync, no se perdieron filas y la suma de `subtotal_usd` coincide.
 
 - La tabla `zonas_envio` no existía en producción: se creó vacía. **El 2026-12-09 se eliminó** junto con el cotizador, porque el costo del envío lo informa el correo y se paga en destino.
-- El proyecto todavía no tiene historial en `prisma/migrations`. Para pasar a `migrate deploy`, crear una migración base (`0_init`) desde el estado actual y marcarla con `migrate resolve --applied`.
+- **2026-12-10:** se creó el historial en `prisma/migrations` con la línea base `0_init` (marcada como aplicada) y se aplicó con `migrate deploy` la migración `20261210000000_fecha_transferencia_y_comprobantes` (M9 y B3), con backup previo en `../ExtraRango-backups/backup_2026-12-10_pre_migraciones.json`. Flujo de cambios en `docs/DATABASE_SCHEMA.md` → Mantenimiento.
 
 Comando original de referencia:
 

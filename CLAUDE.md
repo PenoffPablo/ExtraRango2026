@@ -34,8 +34,9 @@ npm test               # Vitest (modo watch)
 npx vitest run         # Vitest una sola pasada (usar en verificaciones)
 npx playwright test    # E2E (requiere BD y .env)
 npx prisma generate    # regenerar cliente tras cambiar schema
-npx prisma db push     # sincronizar schema en dev
-npx prisma migrate dev # migraciones (preferido para cambios que llegan a prod)
+npx prisma db push     # sincronizar schema SOLO en una base local de desarrollo
+npx prisma migrate deploy # aplica migraciones pendientes (producción; ver docs/DATABASE_SCHEMA.md)
+npx prisma migrate status # estado del historial de migraciones
 ```
 
 Antes de dar una tarea por terminada: `npm run lint`, `npx tsc --noEmit` y `npx vitest run` deben pasar.
@@ -59,6 +60,7 @@ app/
     admin/{pedidos,pedidos/[id],productos,pagos,reclamos}
     dolar/ tratamientos/ reclamos/
 components/                # UI cliente (RecetaModal, Cart, CheckoutConfirmModal, Header, Hero...)
+  receta/                  # subcomponentes de RecetaModal + logica.ts (validación y armado del ítem de carrito)
   __tests__/               # tests Vitest
 lib/
   optical-engine.ts        # ★ motor de reglas ópticas, tratamientos y precios (funciones puras)
@@ -70,6 +72,7 @@ lib/
   passwords.ts             # política de contraseñas y bcrypt (coste 12)
   rate-limit.ts            # límite de intentos en memoria
   validacion.ts            # Zod en español, primerError, leerJson, parsearId
+  paginacion.ts            # ?pagina=&por_pagina=&q= de los listados admin
   getDollar.tsx            # cotización USD→ARS (caché 60 min, máx. 24 h, null = sin ventas)
   carrito.ts               # (cliente) carrito/usuario en localStorage con useSyncExternalStore
   tipos-api.ts             # (cliente) tipos de las respuestas JSON de la API
@@ -119,18 +122,17 @@ e2e/                       # Playwright
 ## Testing
 
 - Tests unitarios y de API/UI en `components/__tests__/` (Vitest). E2E en `e2e/` (Playwright).
-- Archivos de test: `SecurityAndBusinessRules.test.ts` (motor óptico y reglas fiscales), `PedidosRoute.test.ts` (`/api/pedidos`), `PagosRoute.test.ts` (`/api/admin/pagos`), `RutasSeguridad.test.ts` y `RevisionSeguridad.test.ts` (estados, cancelación, comprobante, perfil, login, productos, vista previa, JWT), `GetDollar.test.ts` (cotización), `AdminProductosRoute.test.ts`, `RecetaModal.test.tsx` (UI de configuración), `Cart.test.tsx` y `CheckoutFlow.test.tsx`.
-- Verificación: `npx vitest run` (una pasada). Estado de la última pasada registrada (2026-12-09): 212 pasan, 0 `it.fails`, 0 `it.todo`. Lint y `tsc` sin errores ni warnings.
+- Archivos de test: `SecurityAndBusinessRules.test.ts` (motor óptico y reglas fiscales), `PedidosRoute.test.ts` (`/api/pedidos`), `PagosRoute.test.ts` (`/api/admin/pagos`), `RutasSeguridad.test.ts` y `RevisionSeguridad.test.ts` (estados, cancelación, comprobante, perfil, login, productos, vista previa, JWT), `GetDollar.test.ts` (cotización), `AdminProductosRoute.test.ts`, `RecetaModal.test.tsx` (UI de configuración), `RecetaLogica.test.ts` (lógica pura de la receta), `Cart.test.tsx` y `CheckoutFlow.test.tsx`.
+- Verificación: `npx vitest run` (una pasada). Estado de la última pasada registrada (2026-12-10): 234 pasan, 0 `it.fails`, 0 `it.todo`. Lint y `tsc` sin errores ni warnings.
 - **Bugs conocidos**: se registran con `it.fails(...)` y el comentario `// BUG conocido: ver auditoría`. Al corregir el bug, el `it.fails` se convierte en un `it` normal en el mismo cambio.
 - Toda regla de negocio nueva o bug corregido **requiere test**. Para precios, comparar valores numéricos (`Number(...)`), no texto con formato local.
 - E2E en `e2e/checkout.spec.ts` (registro → configuración → carrito → pedido).
 
 ## Deuda técnica conocida
 
-- La BD de producción se sincronizó con `db push` el 2026-11-28, pero no hay historial en `prisma/migrations` (ver "Migración aplicada" en `docs/AUDITORIA_2026-11.md`). Despliegue: app Node.js en Hostinger (`extrarango.com`, build con Webpack), con la BD asignada al mismo sitio y `DATABASE_URL` apuntando a `127.0.0.1`.
-- Hallazgos aún abiertos de la auditoría de noviembre 2026 (M9, B3, B9, B11): ver `docs/AUDITORIA_2026-11.md`.
+- Migraciones versionadas en `prisma/migrations` desde 2026-12-10 (`0_init` + siguientes). Hostinger no permite la shadow database de `migrate dev`: el SQL se genera con `migrate diff` y se aplica con `migrate deploy` (flujo en `docs/DATABASE_SCHEMA.md`). Aplicar la migración **antes** de desplegar el código que la usa. Despliegue: app Node.js en Hostinger (`extrarango.com`, build con Webpack), con la BD asignada al mismo sitio y `DATABASE_URL` apuntando a `127.0.0.1`.
+- Auditoría de noviembre 2026 cerrada (M9, B3, B9 y B11 resueltos el 2026-12-10). Mejora opcional pendiente: flags `incluye_ar`/`es_blue`/`es_solar` en `productos` (M10).
 - El rate limiting es en memoria (por instancia); con varias instancias migrar a Redis/Upstash.
-- `RecetaModal.tsx` (~680 líneas) todavía es candidato a dividirse.
 - Repositorio: `github.com/PenoffPablo/ExtraRango2026` (rama principal `main`).
 
 ## Agentes y skills del proyecto

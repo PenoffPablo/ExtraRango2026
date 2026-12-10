@@ -80,9 +80,16 @@ Catálogo de tratamientos (AR, Blue Cut, color, recargos, etc.).
 Pagos parciales de un pedido, cargados por el admin (`/api/admin/pagos`).
 
 - `pedido_id` (cascada), `monto_ars` (Decimal 15,2), `metodo_pago` (50), `referencia` (100), `notas` (Text).
-- `fecha_pago` (DATETIME(0), default `now()`): fecha de registro del pago. No es la fecha de la transferencia.
+- `fecha_pago` (DATETIME(0), default `now()`): fecha de registro del pago.
+- `fecha_transferencia` (DATETIME(0), nullable): fecha y hora real de la transferencia que carga el admin. Define el descuento anticipado. Los pagos anteriores a 2026-12-10 no la tienen y se usa `fecha_pago`.
 - `registrado_por` (FK a `usuarios`, el admin que cargó el pago).
 - **Índices**: `idx_pagos_pedido` (`pedido_id`), `idx_pagos_pedido_fecha` (`pedido_id`, `fecha_pago`).
+
+### `comprobantes_pago`
+N° de transferencia que informa el cliente. Cada aviso es una fila nueva (historial); el vigente es el más reciente.
+
+- `pedido_id` (cascada), `usuario_id` (quien lo informó), `numero` (100), `fecha_informado` (DATETIME(0), default `now()`).
+- **Índices**: `idx_comprobantes_pedido_fecha` (`pedido_id`, `fecha_informado`), `idx_comprobantes_usuario`.
 
 ### `reclamos`
 - `usuario_id`, `pedido_id`, `tipo` (`reclamos_tipo`, default `OTRO`), `descripcion` (Text), `estado` (`reclamos_estado`, default `ABIERTO`), `fecha_creacion` (default `now()`), `fecha_resolucion` (nullable), `respuesta_admin` (Text, nullable).
@@ -104,6 +111,8 @@ erDiagram
     usuarios ||--o{ pagos : registra
     pedidos ||--o{ detalles_pedido : contiene
     pedidos ||--o{ pagos : recibe
+    pedidos ||--o{ comprobantes_pago : informa
+    usuarios ||--o{ comprobantes_pago : informa
     pedidos ||--o{ reclamos : genera
     productos ||--o{ detalles_pedido : define
     detalles_pedido ||--o{ detalles_pedido_tratamientos : aplica
@@ -170,6 +179,14 @@ erDiagram
         int registrado_por FK
         decimal monto_ars
         datetime fecha_pago
+        datetime fecha_transferencia
+    }
+    comprobantes_pago {
+        int id PK
+        int pedido_id FK
+        int usuario_id FK
+        string numero
+        datetime fecha_informado
     }
     reclamos {
         int id PK
@@ -188,15 +205,30 @@ erDiagram
 ## Notas sobre el comportamiento actual
 
 - Los snapshots (`nombre_snapshot`, precios en `detalles_pedido` y `detalles_pedido_tratamientos`) congelan el pedido aunque cambie el catálogo.
-- Pendientes de schema (ver `docs/AUDITORIA_2026-11.md`): `pagos.fecha_transferencia` (M9), tabla `comprobantes_pago` (B3) y flags `incluye_ar` / `es_blue` / `es_solar` en `productos` (M10).
+- Mejora de schema pendiente (opcional, ver `docs/AUDITORIA_2026-11.md`): flags `incluye_ar` / `es_blue` / `es_solar` en `productos` (M10).
 
 ## Mantenimiento
 
-Hoy **no existe historial de migraciones** en el repositorio (no hay carpeta `prisma/migrations`): el esquema se ha sincronizado con `db push`.
+El historial de migraciones vive en `prisma/migrations` desde el 2026-12-10:
 
-> ⚠️ Los cambios de noviembre 2026 (columnas, índices y eliminación de `stock_actual`) **todavía no se aplicaron a la base**. Ver "Migración pendiente" en `docs/AUDITORIA_2026-11.md`.
+| Migración | Contenido |
+| :--- | :--- |
+| `0_init` | Línea base: el esquema tal como estaba en producción (creada con `migrate diff --from-empty` y marcada con `migrate resolve --applied 0_init`). |
+| `20261210000000_fecha_transferencia_y_comprobantes` | `pagos.fecha_transferencia` (M9) y tabla `comprobantes_pago` (B3). |
 
-- `npx prisma db push`: sincroniza la base con `schema.prisma` **sin** crear archivos de migración. Es lo que se usa hasta ahora en desarrollo.
-- `npx prisma migrate dev`: crea una migración versionada en `prisma/migrations` y la aplica. Es el comando que debe usarse para cambios que llegan a producción, porque deja trazabilidad. Como no hay historial previo, la primera ejecución requiere establecer una línea base del esquema actual.
+**Flujo para cambiar el schema** (Hostinger no permite crear la *shadow database* que usa `migrate dev`):
+
+1. Backup de la base y editar `prisma/schema.prisma`.
+2. Generar el SQL contra la base actual, filtrando el aviso de configuración de Prisma:
+   ```bash
+   mkdir prisma/migrations/AAAAMMDDHHMMSS_nombre
+   npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script \
+     | grep -v "^warn The configuration\|pris.ly/prisma-config" > prisma/migrations/AAAAMMDDHHMMSS_nombre/migration.sql
+   ```
+3. Revisar el SQL (sobre todo si borra columnas) y aplicarlo: `npx prisma migrate deploy`.
+4. Comprobar: `npx prisma migrate status` y `npx prisma migrate diff ... --exit-code` (0 = sin diferencias).
+5. Recién después desplegar el código. Si el cambio no es solo aditivo, coordinar el orden para que el código en producción no quede incompatible.
+
+- No usar `db push` contra producción: no deja registro en `_prisma_migrations`.
 - `npx prisma generate`: regenera el cliente tras cambiar el schema (ambos comandos anteriores lo hacen automáticamente).
 - `package.json` declara `prisma.seed = "npx ts-node prisma/seed.ts"`, pero `prisma/seed.ts` no está en el repositorio.

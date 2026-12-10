@@ -5,7 +5,7 @@ import { User, Phone, Save, AlertTriangle, Lock, ShoppingBag, Package, Calendar,
 import {
     CUENTAS_BANCARIAS, type TipoComprobante,
     DESCUENTO_ANTICIPADO_PORCENTAJE, msRestantesDescuento,
-    generarLinkWhatsAppPedido, extraerComprobante, WHATSAPP_EXTRARANGO_DISPLAY
+    generarLinkWhatsAppPedido, comprobanteVigente, WHATSAPP_EXTRARANGO_DISPLAY
 } from "@/lib/cuentas-bancarias";
 import { guardarUsuarioLocal, leerUsuarioLocal, useUsuarioLocal } from "@/lib/carrito";
 import { etiquetaEstado } from "@/lib/estados-pedido";
@@ -113,7 +113,8 @@ export default function PerfilPage() {
             const data = await res.json();
             if (res.ok) {
                 alert("✅ Comprobante de transferencia registrado correctamente.");
-                setPedidos(prev => prev.map(p => p.id === pedidoId ? { ...p, notas_cliente: data.notas_cliente } : p));
+                setPedidos(prev => prev.map(p => p.id === pedidoId ? { ...p, comprobantes_pago: [data.comprobante, ...(p.comprobantes_pago ?? [])] } : p));
+                setComprobanteInputs(prev => { const resto = { ...prev }; delete resto[pedidoId]; return resto; });
             } else {
                 alert("❌ " + (data.error || "No se pudo registrar el comprobante"));
             }
@@ -401,9 +402,9 @@ export default function PerfilPage() {
                                                 )}
                                             </div>
                                             <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                                                {extraerComprobante(pedido.notas_cliente) && (
+                                                {comprobanteVigente(pedido.comprobantes_pago) && (
                                                     <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full text-[9px] font-mono font-bold">
-                                                        💳 Ref: {extraerComprobante(pedido.notas_cliente)}
+                                                        💳 Ref: {comprobanteVigente(pedido.comprobantes_pago)}
                                                     </span>
                                                 )}
                                                 <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wide ${pedido.estado === 'FINALIZADO' ? 'bg-green-100 text-green-600' : pedido.estado === 'CANCELADO' ? 'bg-red-100 text-red-600' : 'bg-amber-100 text-amber-600'
@@ -468,7 +469,7 @@ export default function PerfilPage() {
                                             const countdown = getCountdown(pedido.fecha_pedido);
                                             const estaPagado = pagado >= totalConIva;
                                             const isExpanded = expandedPedido === pedido.id;
-                                            const comprobante = extraerComprobante(pedido.notas_cliente);
+                                            const comprobante = comprobanteVigente(pedido.comprobantes_pago);
 
                                             return (
                                                 <div className="mt-3 border-t border-gray-100 pt-3">

@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
     DESCUENTO_ANTICIPADO_PORCENTAJE, DESCUENTO_HORAS_LIMITE, IVA_PORCENTAJE,
-    generarLinkWhatsAppPedido, extraerComprobante, WHATSAPP_EXTRARANGO_NUMERO,
+    generarLinkWhatsAppPedido, comprobanteVigente, normalizarComprobante, WHATSAPP_EXTRARANGO_NUMERO,
     calcularTotalesPedido, calcularDescuentoAnticipado, calcularSaldoPendiente,
-    esDescuentoVigente, msRestantesDescuento, limpiarEtiquetaComprobante, escribirComprobanteEnNotas,
+    esDescuentoVigente, msRestantesDescuento, montoPagadoEnPlazo, validarFechaTransferencia, fechaLocalArgentinaAIso, ahoraArgentinaLocal,
 } from '@/lib/cuentas-bancarias';
 import {
     requiereAdicion,
@@ -81,14 +81,38 @@ describe('Seguridad y Reglas de Negocio - Tests Unitarios', () => {
             expect(msRestantesDescuento(T0, en(24 * HORA))).toBe(0);
             expect(esDescuentoVigente(T0, en(24 * HORA + 1))).toBe(false);
         });
-        it('otorga el 10% si se pagó el 90% dentro de las 24 h', () => {
-            expect(calcularDescuentoAnticipado({ totalConIva: 100000, totalPagado: 90000, descuentoYaAplicado: 0, fechaPedido: T0, ahora: en(24 * HORA) })).toBe(10000);
+        it('otorga el 10% si se transfirió el 90% dentro del plazo', () => {
+            expect(calcularDescuentoAnticipado({ totalConIva: 100000, pagadoEnPlazo: 90000, totalPagado: 90000, descuentoYaAplicado: 0 })).toBe(10000);
         });
-        it('no lo otorga si se pagó el 100%, si ya estaba aplicado o si venció', () => {
-            const base = { totalConIva: 100000, fechaPedido: T0, ahora: en(HORA) };
-            expect(calcularDescuentoAnticipado({ ...base, totalPagado: 100000, descuentoYaAplicado: 0 })).toBe(0);
-            expect(calcularDescuentoAnticipado({ ...base, totalPagado: 90000, descuentoYaAplicado: 10000 })).toBe(0);
-            expect(calcularDescuentoAnticipado({ ...base, totalPagado: 90000, descuentoYaAplicado: 0, ahora: en(25 * HORA) })).toBe(0);
+        it('no lo otorga si se pagó el 100%, si ya estaba aplicado o si lo transferido a tiempo no alcanza', () => {
+            expect(calcularDescuentoAnticipado({ totalConIva: 100000, pagadoEnPlazo: 100000, totalPagado: 100000, descuentoYaAplicado: 0 })).toBe(0);
+            expect(calcularDescuentoAnticipado({ totalConIva: 100000, pagadoEnPlazo: 90000, totalPagado: 90000, descuentoYaAplicado: 10000 })).toBe(0);
+            expect(calcularDescuentoAnticipado({ totalConIva: 100000, pagadoEnPlazo: 89998.99, totalPagado: 89998.99, descuentoYaAplicado: 0 })).toBe(0);
+            // 90% a tiempo + 10% tarde = 100% pagado: no hay saldo que bonificar
+            expect(calcularDescuentoAnticipado({ totalConIva: 100000, pagadoEnPlazo: 90000, totalPagado: 100000, descuentoYaAplicado: 0 })).toBe(0);
+        });
+        it('cuenta como "a tiempo" la fecha real de la transferencia (o la del registro si falta), hasta las 24 h inclusive', () => {
+            const pagos = [
+                { monto_ars: '50000.00', fecha_transferencia: en(2 * HORA), fecha_pago: en(40 * HORA) },
+                { monto_ars: 30000, fecha_transferencia: null, fecha_pago: en(24 * HORA) },
+                { monto_ars: 10000, fecha_transferencia: en(24 * HORA + 1), fecha_pago: en(25 * HORA) },
+            ];
+            expect(montoPagadoEnPlazo(pagos, T0)).toBe(80000);
+        });
+        it('la fecha que carga el admin se interpreta siempre en hora de Argentina (UTC−3)', () => {
+            expect(fechaLocalArgentinaAIso('2026-03-10T09:00')).toBe('2026-03-10T12:00:00.000Z');
+            expect(fechaLocalArgentinaAIso('2026-03-10T23:30')).toBe('2026-03-11T02:30:00.000Z');
+            expect(fechaLocalArgentinaAIso('')).toBeNull();
+            expect(fechaLocalArgentinaAIso('10/03/2026 09:00')).toBeNull();
+            expect(ahoraArgentinaLocal(new Date('2026-03-10T12:00:00.000Z'))).toBe('2026-03-10T09:00');
+        });
+        it('valida la fecha de la transferencia: ni futura ni anterior al pedido (10 min de margen)', () => {
+            const ahora = en(5 * HORA);
+            expect(validarFechaTransferencia(en(3 * HORA), T0, ahora)).toBeNull();
+            expect(validarFechaTransferencia(en(5 * HORA + 5 * 60_000), T0, ahora)).toBeNull();
+            expect(validarFechaTransferencia(en(6 * HORA), T0, ahora)).toMatch(/futuro/);
+            expect(validarFechaTransferencia(en(-HORA), T0, ahora)).toMatch(/anterior/);
+            expect(validarFechaTransferencia(new Date('x'), T0, ahora)).toMatch(/válida/);
         });
         it('el saldo pendiente nunca es negativo', () => {
             expect(calcularSaldoPendiente(100000, 150000, 0)).toBe(0);
@@ -253,24 +277,14 @@ describe('Seguridad y Reglas de Negocio - Tests Unitarios', () => {
             expect(decoded).not.toContain('N° de Transferencia / Comprobante');
         });
 
-        it('debe extraer el número de comprobante desde las notas del cliente', () => {
-            expect(extraerComprobante('[Comprobante Transferencia: TRF-123456]')).toBe('TRF-123456');
-            expect(extraerComprobante('[Comprobante Transferencia:  00491823  ]')).toBe('00491823');
-            expect(extraerComprobante('[Comprobante Transferencia: 981273] Por favor entregar por la tarde')).toBe('981273');
-            expect(extraerComprobante('Sin comprobante aqui')).toBeNull();
-            expect(extraerComprobante(null)).toBeNull();
-            expect(extraerComprobante(undefined)).toBeNull();
+        it('el comprobante vigente es el último informado', () => {
+            expect(comprobanteVigente([{ numero: 'TRF-2' }, { numero: 'TRF-1' }])).toBe('TRF-2');
+            expect(comprobanteVigente([])).toBeNull();
+            expect(comprobanteVigente(undefined)).toBeNull();
         });
 
-        it('impide que el cliente falsifique la etiqueta del comprobante en sus notas', () => {
-            expect(limpiarEtiquetaComprobante('Hola [Comprobante Transferencia: FALSO] entregar tarde')).toBe('Hola entregar tarde');
-            expect(extraerComprobante(limpiarEtiquetaComprobante('[comprobante transferencia: X]'))).toBeNull();
-        });
-
-        it('escribe o reemplaza el comprobante conservando las notas', () => {
-            const notas = escribirComprobanteEnNotas('Entregar por la tarde', 'TRF-1');
-            expect(notas).toBe('[Comprobante Transferencia: TRF-1] Entregar por la tarde');
-            expect(extraerComprobante(escribirComprobanteEnNotas(notas, 'TRF-2'))).toBe('TRF-2');
+        it('normaliza el número de comprobante (sin caracteres de marcado)', () => {
+            expect(normalizarComprobante('  <TRF>-[123]  456 ')).toBe('TRF-123 456');
         });
     });
 

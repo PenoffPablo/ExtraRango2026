@@ -82,6 +82,14 @@ export interface PedidoApi {
     notas_admin?: string | null;
     usuarios?: UsuarioPedidoApi;
     detalles_pedido: DetallePedidoApi[];
+    /** Comprobantes de transferencia informados por el cliente, del más nuevo al más viejo. */
+    comprobantes_pago?: ComprobantePagoApi[];
+}
+
+export interface ComprobantePagoApi {
+    id: number;
+    numero: string;
+    fecha_informado: string;
 }
 
 export interface PagoApi {
@@ -91,6 +99,7 @@ export interface PagoApi {
     referencia?: string | null;
     notas?: string | null;
     fecha_pago: string;
+    fecha_transferencia?: string | null;
 }
 
 export interface ResumenPagoApi {

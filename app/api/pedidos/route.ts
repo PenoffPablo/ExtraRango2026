@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import db from "@/lib/db";
 import { verificarToken } from "@/lib/auth";
 import { getDollarRate } from "@/lib/getDollar";
-import { escribirComprobanteEnNotas, limpiarEtiquetaComprobante } from "@/lib/cuentas-bancarias";
+import { normalizarComprobante } from "@/lib/cuentas-bancarias";
 import { pedidoSchema, prepararPedido } from "@/lib/pedidos";
 import { consumirIntento, LIMITES } from "@/lib/rate-limit";
 import { leerJson, primerError } from "@/lib/validacion";
@@ -79,10 +79,10 @@ export async function POST(req: Request) {
             ? `${usuarioDb.calle} ${usuarioDb.numeracion || ""}${usuarioDb.departamento ? " Dpto " + usuarioDb.departamento : ""}`.trim()
             : null;
 
-        // 4. Notas: el texto libre no puede imitar la etiqueta reservada del comprobante
-        const notasLibres = limpiarEtiquetaComprobante(datos.notas_cliente ?? "");
-        const comprobante = datos.comprobante_transferencia?.trim() || null;
-        const notasCliente = comprobante ? escribirComprobanteEnNotas(notasLibres, comprobante) : notasLibres;
+        // 4. Notas libres y comprobante por separado: el comprobante va a su propia tabla
+        const notasCliente = datos.notas_cliente?.trim() || null;
+        const comprobanteLimpio = normalizarComprobante(datos.comprobante_transferencia ?? "");
+        const comprobante = comprobanteLimpio.length >= 2 ? comprobanteLimpio : null;
 
         try {
             const nuevoPedido = await db.$transaction(async (tx) => {
@@ -96,7 +96,8 @@ export async function POST(req: Request) {
                         codigo_postal: datos.codigo_postal || usuarioDb?.codigo_postal || null,
                         localidad: datos.localidad || usuarioDb?.localidad || null,
                         provincia_envio: datos.provincia_envio || usuarioDb?.provincia || null,
-                        notas_cliente: notasCliente || null,
+                        notas_cliente: notasCliente,
+                        comprobantes_pago: comprobante ? { create: { usuario_id: usuario.id, numero: comprobante } } : undefined,
                         cotizacion_dolar_dia: cotizacion,
                         total_usd: preparado.totalUsd,
                         total_ars: preparado.totalArs,

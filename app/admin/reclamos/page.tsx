@@ -1,8 +1,11 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, X, MessageSquare, Send, Filter } from "lucide-react";
+import { AlertTriangle, X, MessageSquare, Send, Filter, ChevronLeft, ChevronRight } from "lucide-react";
 import { mensajeError, type ReclamoApi } from "@/lib/tipos-api";
+import type { RespuestaPaginada } from "@/lib/paginacion";
+
+const POR_PAGINA = 25;
 
 const ESTADO_COLORS: Record<string, string> = {
     ABIERTO: "bg-amber-100 text-amber-700",
@@ -28,20 +31,34 @@ export default function AdminReclamosPage() {
     const [nuevoEstado, setNuevoEstado] = useState("");
     const [procesando, setProcesando] = useState(false);
     const [filtroEstado, setFiltroEstado] = useState("TODOS");
+    // Listado paginado (B11): la página y el filtro se resuelven en el servidor
+    const [pagina, setPagina] = useState(1);
+    const [paginas, setPaginas] = useState(1);
+    const [total, setTotal] = useState(0);
 
     // El acceso lo controlan proxy.ts y la API (rol ADMIN en BD); un 401 devuelve al inicio.
+    const ultimaCarga = useRef(0);
     const cargarReclamos = useCallback(() => {
-        fetch("/api/admin/reclamos")
+        const carga = ++ultimaCarga.current;
+        const params = new URLSearchParams({ pagina: String(pagina), por_pagina: String(POR_PAGINA) });
+        if (filtroEstado !== "TODOS") params.set("estado", filtroEstado);
+        fetch(`/api/admin/reclamos?${params}`)
             .then(res => {
                 if (res.status === 401) { router.replace("/"); return null; }
-                return res.json() as Promise<ReclamoApi[]>;
+                return res.json() as Promise<RespuestaPaginada<ReclamoApi>>;
             })
             .then(data => {
-                if (data && Array.isArray(data)) setReclamos(data);
+                if (carga !== ultimaCarga.current) return;
+                if (data && Array.isArray(data.items)) {
+                    if (data.pagina > data.paginas) { setPagina(data.paginas); return; }
+                    setReclamos(data.items);
+                    setTotal(data.total);
+                    setPaginas(data.paginas);
+                }
                 setLoading(false);
             })
             .catch(() => setLoading(false));
-    }, [router]);
+    }, [router, pagina, filtroEstado]);
 
     useEffect(() => {
         cargarReclamos();
@@ -78,10 +95,6 @@ export default function AdminReclamosPage() {
         }
     };
 
-    const reclamosFiltrados = filtroEstado === "TODOS"
-        ? reclamos
-        : reclamos.filter(r => r.estado === filtroEstado);
-
     if (loading) return <div className="pt-32 text-center font-bold text-[#1F4E79] animate-pulse">CARGANDO RECLAMOS...</div>;
 
     return (
@@ -90,13 +103,13 @@ export default function AdminReclamosPage() {
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-8 gap-4">
                     <div>
                         <h1 className="text-2xl md:text-3xl font-black text-[#1F4E79] tracking-tighter uppercase">Gestión de Reclamos</h1>
-                        <p className="text-gray-500 font-medium text-xs md:text-sm mt-1">{reclamos.length} reclamos totales</p>
+                        <p className="text-gray-500 font-medium text-xs md:text-sm mt-1">{total} reclamo{total === 1 ? "" : "s"}{filtroEstado !== "TODOS" ? " con este estado" : " en total"}</p>
                     </div>
                     <div className="flex items-center gap-2">
                         <Filter size={14} className="text-gray-400" />
                         <select
                             value={filtroEstado}
-                            onChange={(e) => setFiltroEstado(e.target.value)}
+                            onChange={(e) => { setFiltroEstado(e.target.value); setPagina(1); }}
                             className="bg-white border border-gray-200 rounded-xl px-4 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-[#00D1C1] appearance-none"
                         >
                             <option value="TODOS">Todos</option>
@@ -119,7 +132,7 @@ export default function AdminReclamosPage() {
                     </div>
 
                     <div className="divide-y divide-gray-50">
-                        {reclamosFiltrados.map(r => (
+                        {reclamos.map(r => (
                             <div key={r.id} className="grid grid-cols-1 md:grid-cols-12 py-4 px-6 items-center hover:bg-blue-50/20 transition-colors gap-3 md:gap-0">
                                 <div className="col-span-1 font-mono font-bold text-[#1F4E79]">#{r.id}</div>
                                 <div className="col-span-3">
@@ -145,6 +158,30 @@ export default function AdminReclamosPage() {
                                 </div>
                             </div>
                         ))}
+                        {reclamos.length === 0 && (
+                            <p className="text-center text-sm text-gray-400 font-medium py-12">No hay reclamos para mostrar.</p>
+                        )}
+                    </div>
+                </div>
+
+                {/* Paginación */}
+                <div className="flex items-center justify-between mt-6 text-xs font-bold text-gray-500">
+                    <span>Página {pagina} de {paginas}</span>
+                    <div className="flex gap-2">
+                        <button
+                            onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                            disabled={pagina <= 1}
+                            className="bg-white border border-gray-200 px-3 py-2 rounded-lg flex items-center gap-1 disabled:opacity-40 hover:bg-gray-50"
+                        >
+                            <ChevronLeft size={14} /> Anterior
+                        </button>
+                        <button
+                            onClick={() => setPagina((p) => Math.min(paginas, p + 1))}
+                            disabled={pagina >= paginas}
+                            className="bg-white border border-gray-200 px-3 py-2 rounded-lg flex items-center gap-1 disabled:opacity-40 hover:bg-gray-50"
+                        >
+                            Siguiente <ChevronRight size={14} />
+                        </button>
                     </div>
                 </div>
             </div>

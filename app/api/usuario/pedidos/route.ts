@@ -20,6 +20,7 @@ export async function GET() {
                         detalles_pedido_tratamientos: { include: { tratamientos: { select: { id: true, codigo: true, nombre: true, categoria: true } } } },
                     },
                 },
+                comprobantes_pago: { select: { id: true, numero: true, fecha_informado: true }, orderBy: { fecha_informado: "desc" } },
             },
             orderBy: { fecha_pedido: "desc" },
             take: 200,

@@ -1,9 +1,10 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Package, Search, Eye, X, User, Calendar, PlusCircle, Ban, CheckCircle, DollarSign, Wallet, Plus, Receipt, Truck, Play } from "lucide-react";
-import { extraerComprobante } from "@/lib/cuentas-bancarias";
-import { esEstadoPedido, etiquetaEstado, TRANSICIONES_PEDIDO, type EstadoPedido } from "@/lib/estados-pedido";
+import { Package, Search, Eye, X, User, Calendar, PlusCircle, Ban, CheckCircle, DollarSign, Wallet, Plus, Receipt, Truck, Play, ChevronLeft, ChevronRight } from "lucide-react";
+import { ahoraArgentinaLocal, comprobanteVigente, fechaLocalArgentinaAIso, ZONA_HORARIA_AR } from "@/lib/cuentas-bancarias";
+import { ESTADOS_PEDIDO, esEstadoPedido, etiquetaEstado, TRANSICIONES_PEDIDO, type EstadoPedido } from "@/lib/estados-pedido";
+import type { RespuestaPaginada } from "@/lib/paginacion";
 import { formatoPesos, mensajeError, nombresTratamientos, type PagoApi, type PedidoApi, type ResumenPagoApi } from "@/lib/tipos-api";
 import Link from "next/link";
 
@@ -17,6 +18,14 @@ const ACCIONES_ESTADO: Record<EstadoPedido, { texto: string; clase: string; icon
     CANCELADO: { texto: "Cancelar Pedido", clase: "bg-red-100 text-red-600 hover:bg-red-200", icono: <Ban size={16} /> },
 };
 
+const POR_PAGINA = 25;
+
+/** Formulario de pago vacío. La fecha de la transferencia arranca vacía: el admin debe cargar la del extracto (M9). */
+const pagoVacio = () => ({ monto_ars: "", metodo_pago: "Transferencia", referencia: "", notas: "", fecha_transferencia: "" });
+
+const fechaHoraAr = (fecha: string | Date) =>
+    new Date(fecha).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short", timeZone: ZONA_HORARIA_AR });
+
 export default function GestorPedidos() {
     const router = useRouter();
     const [pedidos, setPedidos] = useState<PedidoApi[]>([]);
@@ -27,24 +36,51 @@ export default function GestorPedidos() {
     const [pagos, setPagos] = useState<PagoApi[]>([]);
     const [resumenPago, setResumenPago] = useState<ResumenPagoApi | null>(null);
     const [showPagoForm, setShowPagoForm] = useState(false);
-    const [pagoData, setPagoData] = useState({ monto_ars: "", metodo_pago: "Transferencia", referencia: "", notas: "" });
+    const [pagoData, setPagoData] = useState(pagoVacio);
+    // Listado paginado (B11): página, búsqueda y filtro se resuelven en el servidor
+    const [pagina, setPagina] = useState(1);
+    const [paginas, setPaginas] = useState(1);
+    const [total, setTotal] = useState(0);
+    const [busqueda, setBusqueda] = useState("");
+    const [busquedaAplicada, setBusquedaAplicada] = useState("");
+    const [filtroEstado, setFiltroEstado] = useState("");
     const [registrandoPago, setRegistrandoPago] = useState(false);
 
     // El acceso lo controlan proxy.ts y la API (rol ADMIN en BD); un 401 devuelve al inicio.
+    // Solo se aplica la respuesta del último pedido de datos (al tipear rápido no pisa una vieja a una nueva)
+    const ultimaCarga = useRef(0);
     const cargarPedidos = useCallback(() => {
-        fetch("/api/admin/pedidos")
+        const carga = ++ultimaCarga.current;
+        const params = new URLSearchParams({ pagina: String(pagina), por_pagina: String(POR_PAGINA) });
+        if (busquedaAplicada) params.set("q", busquedaAplicada);
+        if (filtroEstado) params.set("estado", filtroEstado);
+        fetch(`/api/admin/pedidos?${params}`)
             .then(res => {
                 if (res.status === 401) { router.replace("/"); return null; }
-                return res.json() as Promise<PedidoApi[]>;
+                return res.json() as Promise<RespuestaPaginada<PedidoApi>>;
             })
             .then(data => {
-                if (data) {
-                    setPedidos(data);
-                    setLoading(false);
+                if (carga !== ultimaCarga.current) return;
+                if (data && Array.isArray(data.items)) {
+                    // Si la página quedó fuera de rango (p. ej. tras confirmar el último de la página), volver a la última
+                    if (data.pagina > data.paginas) { setPagina(data.paginas); return; }
+                    setPedidos(data.items);
+                    setTotal(data.total);
+                    setPaginas(data.paginas);
                 }
+                setLoading(false);
             })
-            .catch(err => console.error(err));
-    }, [router]);
+            .catch(err => { console.error(err); if (carga === ultimaCarga.current) setLoading(false); });
+    }, [router, pagina, busquedaAplicada, filtroEstado]);
+
+    // La búsqueda se aplica 400 ms después de dejar de escribir y vuelve a la página 1
+    useEffect(() => {
+        const t = setTimeout(() => {
+            setBusquedaAplicada(busqueda.trim());
+            setPagina(1);
+        }, 400);
+        return () => clearTimeout(t);
+    }, [busqueda]);
 
     useEffect(() => {
         cargarPedidos();
@@ -53,8 +89,7 @@ export default function GestorPedidos() {
     const abrirPedido = async (pedido: PedidoApi) => {
         setPedidoSeleccionado(pedido);
         setShowPagoForm(false);
-        const voucher = extraerComprobante(pedido.notas_cliente);
-        setPagoData({ monto_ars: "", metodo_pago: "Transferencia", referencia: voucher || "", notas: "" });
+        setPagoData({ ...pagoVacio(), referencia: comprobanteVigente(pedido.comprobantes_pago) || "" });
         try {
             const res = await fetch(`/api/admin/pagos?pedido_id=${pedido.id}`);
             const data = await res.json();
@@ -109,8 +144,25 @@ export default function GestorPedidos() {
 
                         <div className="w-full sm:w-64 bg-white p-2.5 rounded-xl border border-gray-200 flex items-center gap-2 shadow-sm">
                             <Search size={18} className="text-gray-400 ml-2" />
-                            <input type="text" placeholder="Buscar pedido..." className="outline-none text-sm w-full bg-transparent" />
+                            <input
+                                type="text"
+                                value={busqueda}
+                                onChange={(e) => setBusqueda(e.target.value)}
+                                placeholder="N° de pedido, cliente o email..."
+                                aria-label="Buscar pedido"
+                                className="outline-none text-sm w-full bg-transparent"
+                            />
                         </div>
+
+                        <select
+                            value={filtroEstado}
+                            onChange={(e) => { setFiltroEstado(e.target.value); setPagina(1); }}
+                            aria-label="Filtrar por estado"
+                            className="w-full sm:w-auto bg-white p-2.5 rounded-xl border border-gray-200 text-sm font-bold text-gray-600 shadow-sm"
+                        >
+                            <option value="">Todos los estados</option>
+                            {ESTADOS_PEDIDO.map((e) => <option key={e} value={e}>{etiquetaEstado(e)}</option>)}
+                        </select>
                     </div>
                 </div>
 
@@ -132,10 +184,10 @@ export default function GestorPedidos() {
                                 <div className="text-[11px] text-gray-400 flex items-center gap-1 mt-0.5">
                                     <Calendar size={12} /> {new Date(pedido.fecha_pedido).toLocaleDateString()}
                                 </div>
-                                {extraerComprobante(pedido.notas_cliente) && (
+                                {comprobanteVigente(pedido.comprobantes_pago) && (
                                     <div className="mt-2 flex items-center gap-1.5 text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg w-fit font-mono font-bold">
                                         <Receipt size={12} className="text-emerald-600" />
-                                        <span>Comprobante: {extraerComprobante(pedido.notas_cliente)}</span>
+                                        <span>Comprobante: {comprobanteVigente(pedido.comprobantes_pago)}</span>
                                     </div>
                                 )}
                             </div>
@@ -191,9 +243,9 @@ export default function GestorPedidos() {
                                                 }`}>
                                                 {etiquetaEstado(pedido.estado)}
                                             </span>
-                                            {extraerComprobante(pedido.notas_cliente) && (
+                                            {comprobanteVigente(pedido.comprobantes_pago) && (
                                                 <span className="text-[9px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded font-mono font-bold w-fit">
-                                                    💳 Ref: {extraerComprobante(pedido.notas_cliente)}
+                                                    💳 Ref: {comprobanteVigente(pedido.comprobantes_pago)}
                                                 </span>
                                             )}
                                         </div>
@@ -210,6 +262,31 @@ export default function GestorPedidos() {
                             ))}
                         </tbody>
                     </table>
+                </div>
+
+                {pedidos.length === 0 && (
+                    <p className="text-center text-sm text-gray-400 font-medium py-12">No hay pedidos que coincidan con la búsqueda.</p>
+                )}
+
+                {/* Paginación */}
+                <div className="flex items-center justify-between mt-6 text-xs font-bold text-gray-500">
+                    <span>{total} pedido{total === 1 ? "" : "s"} · página {pagina} de {paginas}</span>
+                    <div className="flex gap-2">
+                        <button
+                            onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                            disabled={pagina <= 1}
+                            className="bg-white border border-gray-200 px-3 py-2 rounded-lg flex items-center gap-1 disabled:opacity-40 hover:bg-gray-50"
+                        >
+                            <ChevronLeft size={14} /> Anterior
+                        </button>
+                        <button
+                            onClick={() => setPagina((p) => Math.min(paginas, p + 1))}
+                            disabled={pagina >= paginas}
+                            className="bg-white border border-gray-200 px-3 py-2 rounded-lg flex items-center gap-1 disabled:opacity-40 hover:bg-gray-50"
+                        >
+                            Siguiente <ChevronRight size={14} />
+                        </button>
+                    </div>
                 </div>
             </div>
             {pedidoSeleccionado && (
@@ -303,25 +380,37 @@ export default function GestorPedidos() {
                                 ))}
                             </div>
 
-                            {/* Notas del cliente y Comprobante de transferencia */}
+                            {/* Notas del cliente */}
                             {pedidoSeleccionado.notas_cliente && (
                                 <div className="mt-4 bg-amber-50/80 border border-amber-200 rounded-xl p-3.5 space-y-1.5">
                                     <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800 uppercase tracking-wide">
                                         <Receipt size={14} className="text-amber-600" />
-                                        <span>Notas del Cliente / Comprobante de Transferencia</span>
+                                        <span>Notas del Cliente</span>
                                     </div>
                                     <p className="text-xs text-gray-700 font-medium whitespace-pre-wrap leading-relaxed">
                                         {pedidoSeleccionado.notas_cliente}
                                     </p>
-                                    {extraerComprobante(pedidoSeleccionado.notas_cliente) && (
-                                        <div className="pt-1 flex items-center gap-2">
-                                            <span className="text-[10px] text-amber-900 font-bold uppercase">N° Detectado:</span>
-                                            <span className="text-xs font-mono font-black bg-white text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded shadow-sm">
-                                                {extraerComprobante(pedidoSeleccionado.notas_cliente)}
+                                </div>
+                            )}
+
+                            {/* Comprobantes de transferencia informados por el cliente (historial) */}
+                            {(pedidoSeleccionado.comprobantes_pago?.length ?? 0) > 0 && (
+                                <div className="mt-4 bg-emerald-50/60 border border-emerald-200 rounded-xl p-3.5 space-y-1.5">
+                                    <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 uppercase tracking-wide">
+                                        <Receipt size={14} className="text-emerald-600" />
+                                        <span>Comprobantes informados por el cliente</span>
+                                    </div>
+                                    {pedidoSeleccionado.comprobantes_pago?.map((c, i) => (
+                                        <div key={c.id} className="flex items-center gap-2 text-xs">
+                                            <span className={`font-mono font-black px-2 py-0.5 rounded border ${i === 0 ? "bg-white text-emerald-800 border-emerald-300" : "text-gray-400 border-transparent line-through"}`}>
+                                                {c.numero}
                                             </span>
-                                            <span className="text-[9px] text-gray-500 italic">(Pre-cargado automáticamente al registrar pago)</span>
+                                            <span className="text-[10px] text-gray-500">
+                                                {fechaHoraAr(c.fecha_informado)}
+                                                {i === 0 ? " · vigente (se precarga al registrar el pago)" : " · reemplazado"}
+                                            </span>
                                         </div>
-                                    )}
+                                    ))}
                                 </div>
                             )}
 
@@ -369,7 +458,10 @@ export default function GestorPedidos() {
                                                         <p className="text-[9px] text-gray-400">{pago.metodo_pago} {pago.referencia ? `· Ref: ${pago.referencia}` : ''}</p>
                                                     </div>
                                                 </div>
-                                                <span className="text-[10px] text-gray-400 font-medium">{new Date(pago.fecha_pago).toLocaleDateString('es-AR')}</span>
+                                                <span className="text-[10px] text-gray-400 font-medium text-right" title={`Registrado el ${fechaHoraAr(pago.fecha_pago)}`}>
+                                                    {pago.fecha_transferencia ? "Transferido " : ""}
+                                                    {fechaHoraAr(pago.fecha_transferencia ?? pago.fecha_pago)}
+                                                </span>
                                             </div>
                                         ))}
                                     </div>
@@ -413,6 +505,17 @@ export default function GestorPedidos() {
                                             </div>
                                         </div>
                                         <div>
+                                            <label className="text-[9px] font-bold text-gray-400 uppercase block mb-1">Fecha y hora real de la transferencia (hora de Argentina) *</label>
+                                            <input
+                                                type="datetime-local"
+                                                value={pagoData.fecha_transferencia}
+                                                max={ahoraArgentinaLocal()}
+                                                onChange={(e) => setPagoData({ ...pagoData, fecha_transferencia: e.target.value })}
+                                                className="w-full bg-white border border-gray-200 p-2 rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#00D1C1]"
+                                            />
+                                            <p className="text-[9px] text-gray-400 mt-1">Copiala del extracto bancario. Define el descuento anticipado: cuenta si el cliente transfirió dentro de las 24 h del pedido.</p>
+                                        </div>
+                                        <div>
                                             <label className="text-[9px] font-bold text-gray-400 uppercase block mb-1">Referencia / Comprobante</label>
                                             <input
                                                 type="text"
@@ -424,14 +527,16 @@ export default function GestorPedidos() {
                                         </div>
                                         <div className="flex gap-2">
                                             <button
-                                                onClick={() => { setShowPagoForm(false); setPagoData({ monto_ars: "", metodo_pago: "Transferencia", referencia: "", notas: "" }); }}
+                                                onClick={() => { setShowPagoForm(false); setPagoData(pagoVacio()); }}
                                                 className="flex-1 py-2 text-gray-500 text-xs font-bold hover:bg-gray-100 rounded-lg uppercase"
                                             >
                                                 Cancelar
                                             </button>
                                             <button
-                                                disabled={registrandoPago || !pagoData.monto_ars}
+                                                disabled={registrandoPago || !pagoData.monto_ars || !pagoData.fecha_transferencia}
                                                 onClick={async () => {
+                                                    const fechaIso = fechaLocalArgentinaAIso(pagoData.fecha_transferencia);
+                                                    if (!fechaIso) { alert("Cargá la fecha y hora de la transferencia."); return; }
                                                     setRegistrandoPago(true);
                                                     try {
                                                         const res = await fetch("/api/admin/pagos", {
@@ -443,12 +548,13 @@ export default function GestorPedidos() {
                                                                 metodo_pago: pagoData.metodo_pago,
                                                                 referencia: pagoData.referencia || undefined,
                                                                 notas: pagoData.notas || undefined,
+                                                                fecha_transferencia: fechaIso,
                                                             }),
                                                         });
                                                         if (res.ok && pedidoSeleccionado) {
                                                             alert("✅ Pago registrado");
                                                             setShowPagoForm(false);
-                                                            setPagoData({ monto_ars: "", metodo_pago: "Transferencia", referencia: "", notas: "" });
+                                                            setPagoData(pagoVacio());
                                                             // Recargar pagos
                                                             const pagosRes = await fetch(`/api/admin/pagos?pedido_id=${pedidoSeleccionado.id}`);
                                                             const pagosData = await pagosRes.json();

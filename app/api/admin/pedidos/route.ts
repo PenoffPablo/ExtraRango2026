@@ -1,32 +1,62 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import db from "@/lib/db";
 import { verificarAdmin } from "@/lib/auth";
-import { ESTADOS_PEDIDO, etiquetaEstado, puedeTransicionar } from "@/lib/estados-pedido";
+import { ESTADOS_PEDIDO, esEstadoPedido, etiquetaEstado, puedeTransicionar } from "@/lib/estados-pedido";
+import { leerBusqueda, leerPaginacion, respuestaPaginada } from "@/lib/paginacion";
 import { leerJson, primerError, z } from "@/lib/validacion";
 
-const LIMITE_LISTADO = 500;
+/** Filtro del listado: `?estado=` y `?q=` (N° de pedido, nombre, apellido, email o razón social). */
+function filtroPedidos(params: URLSearchParams): Prisma.pedidosWhereInput {
+    const where: Prisma.pedidosWhereInput = {};
+    const estado = params.get("estado");
+    if (esEstadoPedido(estado)) where.estado = estado;
 
-export async function GET() {
+    const q = leerBusqueda(params);
+    if (q) {
+        const numero = /^#?\d{1,9}$/.test(q) ? Number(q.replace("#", "")) : null;
+        where.OR = [
+            ...(numero ? [{ id: numero }] : []),
+            { usuarios: { nombre: { contains: q } } },
+            { usuarios: { apellido: { contains: q } } },
+            { usuarios: { email: { contains: q } } },
+            { usuarios: { razon_social: { contains: q } } },
+        ];
+    }
+    return where;
+}
+
+/** GET /api/admin/pedidos?pagina=&por_pagina=&estado=&q= — Listado paginado (solo admin). */
+export async function GET(req: Request) {
     const admin = await verificarAdmin();
     if (!admin) {
         return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
     try {
-        const pedidos = await db.pedidos.findMany({
-            include: {
-                usuarios: { select: { nombre: true, apellido: true, email: true, telefono: true } },
-                detalles_pedido: {
-                    include: {
-                        productos: { select: { nombre: true, codigo_sku: true } },
-                        detalles_pedido_tratamientos: { include: { tratamientos: { select: { id: true, codigo: true, nombre: true, categoria: true } } } },
+        const params = new URL(req.url).searchParams;
+        const paginacion = leerPaginacion(params);
+        const where = filtroPedidos(params);
+        const [pedidos, total] = await Promise.all([
+            db.pedidos.findMany({
+                where,
+                include: {
+                    usuarios: { select: { nombre: true, apellido: true, email: true, telefono: true } },
+                    detalles_pedido: {
+                        include: {
+                            productos: { select: { nombre: true, codigo_sku: true } },
+                            detalles_pedido_tratamientos: { include: { tratamientos: { select: { id: true, codigo: true, nombre: true, categoria: true } } } },
+                        },
                     },
+                    comprobantes_pago: { select: { id: true, numero: true, fecha_informado: true }, orderBy: { fecha_informado: "desc" } },
                 },
-            },
-            orderBy: { fecha_pedido: "desc" },
-            take: LIMITE_LISTADO,
-        });
-        return NextResponse.json(pedidos);
+                orderBy: [{ fecha_pedido: "desc" }, { id: "desc" }],
+                skip: paginacion.skip,
+                take: paginacion.porPagina,
+            }),
+            db.pedidos.count({ where }),
+        ]);
+        return NextResponse.json(respuestaPaginada(pedidos, total, paginacion));
     } catch (error) {
         console.error("ERROR_PEDIDOS:", error);
         return NextResponse.json({ error: "Error al obtener pedidos" }, { status: 500 });

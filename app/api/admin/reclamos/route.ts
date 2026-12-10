@@ -2,27 +2,37 @@ import { NextResponse } from "next/server";
 import db from "@/lib/db";
 import { verificarAdmin } from "@/lib/auth";
 import { ESTADOS_RECLAMO } from "@/lib/estados-pedido";
+import { leerPaginacion, respuestaPaginada } from "@/lib/paginacion";
 import { leerJson, primerError, z } from "@/lib/validacion";
 
-/**
- * GET /api/admin/reclamos — Listar todos los reclamos (solo admin)
- */
-export async function GET() {
+/** GET /api/admin/reclamos?pagina=&por_pagina=&estado= — Listado paginado de reclamos (solo admin). */
+export async function GET(req: Request) {
     const admin = await verificarAdmin();
     if (!admin) {
         return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
     try {
-        const reclamos = await db.reclamos.findMany({
-            include: {
-                usuarios: { select: { nombre: true, apellido: true, email: true, telefono: true } },
-                pedidos: { select: { id: true, fecha_pedido: true, estado: true, total_ars: true } },
-            },
-            orderBy: { fecha_creacion: "desc" },
-            take: 500,
-        });
-        return NextResponse.json(reclamos);
+        const params = new URL(req.url).searchParams;
+        const paginacion = leerPaginacion(params);
+        const estado = params.get("estado");
+        const where = (ESTADOS_RECLAMO as readonly string[]).includes(estado ?? "")
+            ? { estado: estado as (typeof ESTADOS_RECLAMO)[number] }
+            : {};
+        const [reclamos, total] = await Promise.all([
+            db.reclamos.findMany({
+                where,
+                include: {
+                    usuarios: { select: { nombre: true, apellido: true, email: true, telefono: true } },
+                    pedidos: { select: { id: true, fecha_pedido: true, estado: true, total_ars: true } },
+                },
+                orderBy: [{ fecha_creacion: "desc" }, { id: "desc" }],
+                skip: paginacion.skip,
+                take: paginacion.porPagina,
+            }),
+            db.reclamos.count({ where }),
+        ]);
+        return NextResponse.json(respuestaPaginada(reclamos, total, paginacion));
     } catch (error) {
         console.error("ERROR_ADMIN_RECLAMOS:", error);
         return NextResponse.json({ error: "Error interno" }, { status: 500 });

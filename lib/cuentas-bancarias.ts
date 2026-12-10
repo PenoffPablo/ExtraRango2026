@@ -72,26 +72,76 @@ export function esDescuentoVigente(fechaPedido: Date | string, ahora: Date = new
 }
 
 /**
- * Descuento anticipado del 10% sobre el total con IVA. Se otorga una sola vez si, dentro de las
- * 24 h desde el pedido, lo pagado cubre al menos el 90% (con tolerancia de $1) sin llegar al 100%.
- * Devuelve el descuento a registrar (0 si no corresponde).
+ * Descuento anticipado del 10% sobre el total con IVA. Se otorga una sola vez si lo transferido
+ * DENTRO de las 24 h desde el pedido (según la fecha real de cada transferencia) cubre al menos
+ * el 90% (con tolerancia de $1) sin llegar al 100%. Devuelve el descuento a registrar (0 si no corresponde).
  */
 export function calcularDescuentoAnticipado(params: {
     totalConIva: number;
+    /** Suma de los pagos cuya transferencia ocurrió dentro del plazo (ver `montoPagadoEnPlazo`). */
+    pagadoEnPlazo: number;
+    /** Total pagado acumulado (a tiempo o no). Si ya cubre el 100% no hay saldo que bonificar. */
     totalPagado: number;
     descuentoYaAplicado: number;
-    fechaPedido: Date | string;
-    ahora?: Date;
 }): number {
-    const { totalConIva, totalPagado, descuentoYaAplicado, fechaPedido, ahora = new Date() } = params;
+    const { totalConIva, pagadoEnPlazo, totalPagado, descuentoYaAplicado } = params;
     if (descuentoYaAplicado > 0) return 0;
-    if (!esDescuentoVigente(fechaPedido, ahora)) return 0;
+    if (totalPagado >= totalConIva) return 0;
 
     const esperadoConDescuento = redondear2(totalConIva * (1 - DESCUENTO_ANTICIPADO_PORCENTAJE));
-    if (totalPagado >= esperadoConDescuento - TOLERANCIA_PAGO_ARS && totalPagado < totalConIva) {
+    if (pagadoEnPlazo >= esperadoConDescuento - TOLERANCIA_PAGO_ARS && pagadoEnPlazo < totalConIva) {
         return redondear2(totalConIva * DESCUENTO_ANTICIPADO_PORCENTAJE);
     }
     return 0;
+}
+
+export interface PagoParaDescuento {
+    monto_ars: number | string | { toString(): string };
+    /** Fecha real de la transferencia; si falta se usa la fecha en que se registró el pago. */
+    fecha_transferencia?: Date | string | null;
+    fecha_pago: Date | string;
+}
+
+/** Suma de los pagos transferidos dentro de las 24 h (inclusive) desde la creación del pedido. */
+export function montoPagadoEnPlazo(pagos: PagoParaDescuento[], fechaPedido: Date | string): number {
+    const total = pagos
+        .filter((p) => esDescuentoVigente(fechaPedido, new Date(p.fecha_transferencia ?? p.fecha_pago)))
+        .reduce((suma, p) => suma + Number(p.monto_ars), 0);
+    return redondear2(total);
+}
+
+/**
+ * Las fechas de transferencia se cargan en hora de Argentina (UTC−3, sin horario de verano),
+ * sin importar la zona horaria de la computadora del admin.
+ */
+export const ZONA_HORARIA_AR = "America/Argentina/Buenos_Aires";
+
+/** "2026-03-10T09:30" (hora de Argentina, de un <input type="datetime-local">) → ISO 8601 con offset −03:00. */
+export function fechaLocalArgentinaAIso(valor: string): string | null {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(valor)) return null;
+    const fecha = new Date(`${valor}:00-03:00`);
+    return Number.isNaN(fecha.getTime()) ? null : fecha.toISOString();
+}
+
+/** Fecha y hora actual de Argentina en el formato de <input type="datetime-local">. */
+export function ahoraArgentinaLocal(ahora: Date = new Date()): string {
+    return new Date(ahora.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 16);
+}
+
+/** Margen para relojes desfasados al validar fechas de transferencia. */
+const MARGEN_FECHA_MS = 10 * 60 * 1000;
+
+/**
+ * Valida la fecha real de una transferencia que carga el admin: no puede estar en el futuro
+ * ni ser anterior al pedido (con 10 minutos de margen). Devuelve el error o null.
+ */
+export function validarFechaTransferencia(fecha: Date, fechaPedido: Date | string, ahora: Date = new Date()): string | null {
+    if (Number.isNaN(fecha.getTime())) return "La fecha de la transferencia no es válida.";
+    if (fecha.getTime() > ahora.getTime() + MARGEN_FECHA_MS) return "La fecha de la transferencia no puede estar en el futuro.";
+    if (fecha.getTime() < new Date(fechaPedido).getTime() - MARGEN_FECHA_MS) {
+        return "La fecha de la transferencia no puede ser anterior al pedido.";
+    }
+    return null;
 }
 
 /** Saldo que le queda por pagar al cliente (nunca negativo). */
@@ -131,30 +181,12 @@ export function generarLinkWhatsAppPedido(params: {
     return `https://wa.me/${WHATSAPP_EXTRARANGO_NUMERO}?text=${encodeURIComponent(texto)}`;
 }
 
-/**
- * Extrae el número de comprobante de transferencia guardado dentro de notas_cliente si existe
- */
-const REGEX_TAG_COMPROBANTE = /\[Comprobante Transferencia:\s*([^\]]+)\]/i;
-const REGEX_TAG_COMPROBANTE_GLOBAL = /\[\s*Comprobante\s+Transferencia\s*:[^\]]*\]?/gi;
-
-export function extraerComprobante(notas?: string | null): string | null {
-    if (!notas) return null;
-    const match = notas.match(REGEX_TAG_COMPROBANTE);
-    return match ? match[1].trim() : null;
+/** Limpia el N° de comprobante que informa el cliente (sin caracteres de marcado). */
+export function normalizarComprobante(texto: string): string {
+    return texto.replace(/[<>\[\]]/g, "").replace(/\s{2,}/g, " ").trim();
 }
 
-/**
- * Quita de un texto libre del cliente cualquier etiqueta con el formato reservado del comprobante,
- * para que no pueda hacerse pasar por un comprobante registrado.
- */
-export function limpiarEtiquetaComprobante(texto: string): string {
-    return texto.replace(REGEX_TAG_COMPROBANTE_GLOBAL, "").replace(/\s{2,}/g, " ").trim();
-}
-
-/** Inserta o reemplaza la etiqueta del comprobante al principio de las notas del cliente. */
-export function escribirComprobanteEnNotas(notas: string | null | undefined, comprobante: string): string {
-    const limpio = comprobante.replace(/[<>\[\]]/g, "").trim();
-    const resto = limpiarEtiquetaComprobante(notas || "");
-    const tag = `[Comprobante Transferencia: ${limpio}]`;
-    return resto ? `${tag} ${resto}` : tag;
+/** Último comprobante informado (la API los devuelve del más nuevo al más viejo). */
+export function comprobanteVigente(comprobantes?: { numero: string }[] | null): string | null {
+    return comprobantes?.[0]?.numero ?? null;
 }

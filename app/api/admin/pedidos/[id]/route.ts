@@ -37,6 +37,7 @@ export async function GET(_req: Request, props: { params: Promise<{ id: string }
                         },
                     },
                 },
+                comprobantes_pago: { select: { id: true, numero: true, fecha_informado: true }, orderBy: { fecha_informado: "desc" } },
             },
         });
 

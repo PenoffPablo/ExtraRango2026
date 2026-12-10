@@ -35,8 +35,13 @@ interface PedidoMock {
  * Configura el pedido en BD. El `update` con increment devuelve la fila ya actualizada con el
  * total pagado acumulado (incluido el pago que se está registrando), como hace Prisma.
  */
-function prepararPedido(pedido: PedidoMock, totalPagadoAcumulado: number) {
-    mocks.pedidosFindUnique.mockResolvedValue({ id: 10, estado: pedido.estado ?? "PENDIENTE" });
+interface PagoGuardado { monto_ars: number; fecha_transferencia: Date | null; fecha_pago: Date }
+/** Pagos del pedido en BD: los previos de cada test más los que crea la ruta. */
+let pagosEnBd: PagoGuardado[] = [];
+
+function prepararPedido(pedido: PedidoMock, totalPagadoAcumulado: number, pagosPrevios: PagoGuardado[] = []) {
+    pagosEnBd = [...pagosPrevios];
+    mocks.pedidosFindUnique.mockResolvedValue({ id: 10, estado: pedido.estado ?? "PENDIENTE", fecha_pedido: T0 });
     mocks.pedidosUpdate.mockImplementation(async (args: { data: Record<string, unknown> }) => {
         if (args.data.total_pagado_ars) {
             return {
@@ -80,10 +85,17 @@ beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     mocks.verificarAdmin.mockResolvedValue({ id: 1, rol: "ADMIN" });
     vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.pagosCreate.mockResolvedValue({ id: 99 });
+    pagosEnBd = [];
+    mocks.pagosCreate.mockImplementation(async ({ data }: { data: { monto_ars: number; fecha_transferencia: Date } }) => {
+        pagosEnBd.push({ monto_ars: data.monto_ars, fecha_transferencia: data.fecha_transferencia, fecha_pago: new Date() });
+        return { id: 99 };
+    });
     mocks.pedidosUpdate.mockResolvedValue({});
     mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
-        callback({ pagos: { create: mocks.pagosCreate }, pedidos: { update: mocks.pedidosUpdate } })
+        callback({
+            pagos: { create: mocks.pagosCreate, findMany: async () => pagosEnBd },
+            pedidos: { update: mocks.pedidosUpdate },
+        })
     );
 });
 
@@ -250,5 +262,83 @@ describe("GET /api/admin/pagos", () => {
     it("responde 400 con pedido_id no numérico", async () => {
         const res = await GET(new Request("http://localhost/api/admin/pagos?pedido_id=abc"));
         expect(res.status).toBe(400);
+    });
+});
+
+describe("POST /api/admin/pagos - fecha real de la transferencia (M9)", () => {
+    /** Registra el pago `horasRegistro` después del pedido, informando que se transfirió a las `horasTransferencia`. */
+    async function registrar(horasRegistro: number, horasTransferencia: number, monto: number) {
+        vi.setSystemTime(new Date(T0.getTime() + horasRegistro * HORA));
+        const fecha = new Date(T0.getTime() + horasTransferencia * HORA).toISOString();
+        const res = await POST(req({ pedido_id: 10, monto_ars: monto, fecha_transferencia: fecha }));
+        return { res, body: await res.json() };
+    }
+
+    it("otorga el descuento si se transfirió a las 12 h aunque el admin lo registre a las 30 h", async () => {
+        prepararPedido({ total_ars: 100000 }, 90000);
+        const { res, body } = await registrar(30, 12, 90000);
+        expect(res.status).toBe(200);
+        expect(body.descuento_anticipado).toBe(10000);
+        expect(body.saldo_pendiente).toBe(0);
+        expect(mocks.pagosCreate.mock.calls[0][0].data.fecha_transferencia).toEqual(new Date(T0.getTime() + 12 * HORA));
+    });
+
+    it("no otorga el descuento si se transfirió a las 26 h aunque se registre enseguida", async () => {
+        prepararPedido({ total_ars: 100000 }, 90000);
+        const { body } = await registrar(27, 26, 90000);
+        expect(body.descuento_anticipado).toBe(0);
+        expect(body.saldo_pendiente).toBe(10000);
+    });
+
+    it("suma solo lo transferido dentro del plazo: 50% a tiempo + 40% tarde no alcanza", async () => {
+        prepararPedido({ total_ars: 100000 }, 90000, [
+            { monto_ars: 50000, fecha_transferencia: new Date(T0.getTime() + 2 * HORA), fecha_pago: new Date(T0.getTime() + 3 * HORA) },
+        ]);
+        const { body } = await registrar(30, 29, 40000);
+        expect(body.descuento_anticipado).toBe(0);
+    });
+
+    it("suma dos transferencias a tiempo aunque la primera se haya registrado tarde", async () => {
+        prepararPedido({ total_ars: 100000 }, 90000, [
+            { monto_ars: 50000, fecha_transferencia: new Date(T0.getTime() + 1 * HORA), fecha_pago: new Date(T0.getTime() + 40 * HORA) },
+        ]);
+        const { body } = await registrar(41, 20, 40000);
+        expect(body.descuento_anticipado).toBe(10000);
+    });
+
+    it("no otorga el descuento si con el pago a tiempo el total ya llega al 100% (pagos registrados en desorden)", async () => {
+        prepararPedido({ total_ars: 100000 }, 100000, [
+            { monto_ars: 10000, fecha_transferencia: new Date(T0.getTime() + 30 * HORA), fecha_pago: new Date(T0.getTime() + 30 * HORA) },
+        ]);
+        const { body } = await registrar(31, 5, 90000);
+        expect(body.descuento_anticipado).toBe(0);
+        expect(body.saldo_pendiente).toBe(0);
+    });
+
+    it("rechaza (400) una transferencia con fecha futura", async () => {
+        prepararPedido({ total_ars: 100000 }, 90000);
+        const { res } = await registrar(5, 7, 90000);
+        expect(res.status).toBe(400);
+        expect(mocks.pagosCreate).not.toHaveBeenCalled();
+    });
+
+    it("rechaza (400) una transferencia anterior al pedido", async () => {
+        prepararPedido({ total_ars: 100000 }, 90000);
+        const { res } = await registrar(5, -2, 90000);
+        expect(res.status).toBe(400);
+        expect(mocks.pagosCreate).not.toHaveBeenCalled();
+    });
+
+    it("rechaza (400) una fecha con formato inválido", async () => {
+        prepararPedido({ total_ars: 100000 }, 90000);
+        const res = await POST(req({ pedido_id: 10, monto_ars: 1000, fecha_transferencia: "ayer" }));
+        expect(res.status).toBe(400);
+    });
+
+    it("sin fecha informada toma el momento del registro", async () => {
+        prepararPedido({ total_ars: 100000 }, 30000);
+        vi.setSystemTime(new Date(T0.getTime() + 5 * HORA));
+        await POST(req({ pedido_id: 10, monto_ars: 30000 }));
+        expect(mocks.pagosCreate.mock.calls[0][0].data.fecha_transferencia).toEqual(new Date(T0.getTime() + 5 * HORA));
     });
 });

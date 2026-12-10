@@ -8,10 +8,12 @@ const mocks = vi.hoisted(() => ({
     crearToken: vi.fn(),
     guardarCookieSesion: vi.fn(),
     getDollarRate: vi.fn(),
-    pedidos: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
+    pedidos: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(), count: vi.fn() },
     usuarios: { findUnique: vi.fn(), update: vi.fn() },
     productos: { findMany: vi.fn(), create: vi.fn() },
     tratamientos: { findMany: vi.fn() },
+    comprobantes_pago: { create: vi.fn() },
+    reclamos: { findMany: vi.fn(), count: vi.fn() },
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -27,6 +29,8 @@ vi.mock("@/lib/db", () => ({
         usuarios: mocks.usuarios,
         productos: mocks.productos,
         tratamientos: mocks.tratamientos,
+        comprobantes_pago: mocks.comprobantes_pago,
+        reclamos: mocks.reclamos,
     },
 }));
 
@@ -174,16 +178,31 @@ describe("PATCH /api/usuario/pedidos/[id]/comprobante", () => {
         expect(res.status).toBe(409);
     });
 
-    it("reemplaza la etiqueta y conserva las notas del cliente", async () => {
+    it("guarda cada aviso como una fila nueva y no toca las notas del cliente", async () => {
         const { PATCH } = await import("@/app/api/usuario/pedidos/[id]/comprobante/route");
-        mocks.pedidos.findUnique.mockResolvedValue({ id: 3, usuario_id: 7, estado: "PENDIENTE", notas_cliente: "[Comprobante Transferencia: VIEJO] tarde" });
-        mocks.pedidos.update.mockResolvedValue({});
-        await PATCH(json("http://x", { comprobante: "TRF-2" }, "PATCH"), params("3"));
+        mocks.pedidos.findUnique.mockResolvedValue({ id: 3, usuario_id: 7, estado: "PENDIENTE", _count: { comprobantes_pago: 1 } });
+        mocks.comprobantes_pago.create.mockResolvedValue({ id: 2, numero: "TRF-2", fecha_informado: new Date() });
+        const res = await PATCH(json("http://x", { comprobante: " [TRF-2] " }, "PATCH"), params("3"));
 
-        expect(mocks.pedidos.update).toHaveBeenCalledWith({
-            where: { id: 3 },
-            data: { notas_cliente: "[Comprobante Transferencia: TRF-2] tarde" },
-        });
+        expect(res.status).toBe(200);
+        expect(mocks.comprobantes_pago.create.mock.calls[0][0].data).toEqual({ pedido_id: 3, usuario_id: 7, numero: "TRF-2" });
+        expect(mocks.pedidos.update).not.toHaveBeenCalled();
+    });
+
+    it("no permite informar comprobantes en pedidos ajenos (403)", async () => {
+        const { PATCH } = await import("@/app/api/usuario/pedidos/[id]/comprobante/route");
+        mocks.pedidos.findUnique.mockResolvedValue({ id: 3, usuario_id: 99, estado: "PENDIENTE", _count: { comprobantes_pago: 0 } });
+        const res = await PATCH(json("http://x", { comprobante: "TRF-2" }, "PATCH"), params("3"));
+        expect(res.status).toBe(403);
+        expect(mocks.comprobantes_pago.create).not.toHaveBeenCalled();
+    });
+
+    it("limita a 5 avisos por pedido (409)", async () => {
+        const { PATCH } = await import("@/app/api/usuario/pedidos/[id]/comprobante/route");
+        mocks.pedidos.findUnique.mockResolvedValue({ id: 3, usuario_id: 7, estado: "PENDIENTE", _count: { comprobantes_pago: 5 } });
+        const res = await PATCH(json("http://x", { comprobante: "TRF-6" }, "PATCH"), params("3"));
+        expect(res.status).toBe(409);
+        expect(mocks.comprobantes_pago.create).not.toHaveBeenCalled();
     });
 });
 
@@ -300,8 +319,9 @@ describe("Listados de pedidos - tratamientos de cada renglón", () => {
 
     it("GET /api/admin/pedidos incluye los tratamientos (el modal de gestión los muestra)", async () => {
         mocks.pedidos.findMany.mockResolvedValue([]);
+        mocks.pedidos.count.mockResolvedValue(0);
         const { GET } = await import("@/app/api/admin/pedidos/route");
-        const res = await GET();
+        const res = await GET(new Request("http://x/api/admin/pedidos"));
         expect(res.status).toBe(200);
         expect(incluyeTratamientos(mocks.pedidos.findMany.mock.calls[0][0])).toBeTruthy();
     });
@@ -324,5 +344,65 @@ describe("Listados de pedidos - tratamientos de cada renglón", () => {
             { tratamientos: { id: 2, codigo: "UVX", nombre: "UVX" } },
         ] })).toEqual(["Antirreflex Clariflex", "UVX"]);
         expect(nombresTratamientos({})).toEqual([]);
+    });
+});
+
+describe("Listados admin paginados (B11)", () => {
+    it("GET /api/admin/pedidos pagina, filtra por estado y busca por N° o cliente", async () => {
+        mocks.pedidos.findMany.mockResolvedValue([{ id: 40 }]);
+        mocks.pedidos.count.mockResolvedValue(51);
+        const { GET } = await import("@/app/api/admin/pedidos/route");
+        const res = await GET(new Request("http://x/api/admin/pedidos?pagina=3&por_pagina=25&estado=PENDIENTE&q=%2340"));
+        const body = await res.json();
+
+        expect(body).toEqual({ items: [{ id: 40 }], total: 51, pagina: 3, por_pagina: 25, paginas: 3 });
+        const args = mocks.pedidos.findMany.mock.calls[0][0];
+        expect(args.skip).toBe(50);
+        expect(args.take).toBe(25);
+        expect(args.where.estado).toBe("PENDIENTE");
+        expect(args.where.OR).toContainEqual({ id: 40 });
+        expect(mocks.pedidos.count).toHaveBeenCalledWith({ where: args.where });
+    });
+
+    it("ignora parámetros inválidos: estado desconocido, página negativa y tamaño excesivo", async () => {
+        mocks.pedidos.findMany.mockResolvedValue([]);
+        mocks.pedidos.count.mockResolvedValue(0);
+        const { GET } = await import("@/app/api/admin/pedidos/route");
+        await GET(new Request("http://x/api/admin/pedidos?pagina=-4&por_pagina=99999&estado=HACKEADO"));
+        const args = mocks.pedidos.findMany.mock.calls[0][0];
+        expect(args.skip).toBe(0);
+        expect(args.take).toBe(25);
+        expect(args.where).toEqual({});
+    });
+
+    it("la búsqueda por texto no se confunde con un N° de pedido", async () => {
+        mocks.pedidos.findMany.mockResolvedValue([]);
+        mocks.pedidos.count.mockResolvedValue(0);
+        const { GET } = await import("@/app/api/admin/pedidos/route");
+        await GET(new Request("http://x/api/admin/pedidos?q=optica"));
+        const or = mocks.pedidos.findMany.mock.calls[0][0].where.OR;
+        expect(or).toContainEqual({ usuarios: { email: { contains: "optica" } } });
+        expect(or.some((c: Record<string, unknown>) => "id" in c)).toBe(false);
+    });
+
+    it("GET /api/admin/reclamos pagina y filtra por estado válido", async () => {
+        mocks.reclamos.findMany.mockResolvedValue([]);
+        mocks.reclamos.count.mockResolvedValue(30);
+        const { GET } = await import("@/app/api/admin/reclamos/route");
+        const res = await GET(new Request("http://x/api/admin/reclamos?pagina=2&estado=ABIERTO"));
+        const body = await res.json();
+        expect(body.paginas).toBe(2);
+        const args = mocks.reclamos.findMany.mock.calls[0][0];
+        expect(args.where).toEqual({ estado: "ABIERTO" });
+        expect(args.skip).toBe(25);
+    });
+
+    it("los listados paginados exigen admin (401)", async () => {
+        mocks.verificarAdmin.mockResolvedValue(null);
+        const pedidos = await import("@/app/api/admin/pedidos/route");
+        const reclamos = await import("@/app/api/admin/reclamos/route");
+        expect((await pedidos.GET(new Request("http://x/api/admin/pedidos"))).status).toBe(401);
+        expect((await reclamos.GET(new Request("http://x/api/admin/reclamos"))).status).toBe(401);
+        expect(mocks.pedidos.findMany).not.toHaveBeenCalled();
     });
 });
