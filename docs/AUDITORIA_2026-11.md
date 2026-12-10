@@ -55,7 +55,7 @@ Cada hallazgo resuelto tiene un test que lo cubre. Para reportar bugs nuevos, ve
 | M11 | Límites `null` aceptaban cualquier receta. | ✅ Resuelto | El motor rechaza esos productos (fail-closed) y el admin exige esfera y cilindro al crear o editar. |
 | M12 | `eje_prisma` 0–360 y prisma negativo sin validar. | ✅ Resuelto | `validarPrisma()`: prisma de 0 a 20Δ y base entera de 0° a 360°. |
 | M13 | `calcularPreciosCristal` no fallaba con cotización 0 o NaN. | ✅ Resuelto | Lanza un error. |
-| M14 | CP comparado como texto. | ✅ Resuelto | Comparación numérica en `envios/cotizar`. |
+| M14 | CP comparado como texto. | ✅ Resuelto | Comparación numérica en `envios/cotizar`. *(Endpoint eliminado el 2026-12-09: el envío se paga en destino.)* |
 | M15 | El envío no se persistía ni cobraba. | ➖ Descartado | Decisión de negocio: el envío lo cobra el correo en destino. La cotización de envío es solo informativa. |
 | M16 | `precio_unitario_usd` Decimal(10,2) contra base (10,4). | ✅ Resuelto | `precio_unitario_usd` y `subtotal_usd` pasan a Decimal(12,4). |
 
@@ -111,7 +111,7 @@ Todos se corrigieron y tienen tests en `RevisionSeguridad.test.ts` y `PedidosRou
 
 **Aplicada el 2026-11-28** con `npx prisma db push --accept-data-loss` sobre la base de producción (Hostinger). Antes se exportó un backup JSON de todas las tablas, con su DDL, en `../ExtraRango-backups/backup_pre_migracion_2026-11-28.json` (incluye los 11 valores de `stock_actual` distintos de 0). Verificado después: el schema quedó en sync, no se perdieron filas y la suma de `subtotal_usd` coincide.
 
-- La tabla `zonas_envio` no existía en producción: se creó **vacía** y hay que cargar las zonas para que el cotizador de envíos devuelva resultados.
+- La tabla `zonas_envio` no existía en producción: se creó vacía. **El 2026-12-09 se eliminó** junto con el cotizador, porque el costo del envío lo informa el correo y se paga en destino.
 - El proyecto todavía no tiene historial en `prisma/migrations`. Para pasar a `migrate deploy`, crear una migración base (`0_init`) desde el estado actual y marcarla con `migrate resolve --applied`.
 
 Comando original de referencia:

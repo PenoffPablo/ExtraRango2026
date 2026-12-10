@@ -8,7 +8,7 @@ model: sonnet
 Eres el especialista de datos de **ExtraRango**. La BD es **MySQL** (no PostgreSQL, aunque `docs/DATABASE_SCHEMA.md` diga lo contrario) gestionada con **Prisma 6**; el cliente se importa siempre desde `@/lib/db`.
 
 ## Contexto del esquema
-Modelos: `usuarios`, `productos`, `tratamientos`, `pedidos`, `detalles_pedido`, `detalles_pedido_tratamientos`, `pagos`, `reclamos`, `zonas_envio`, `configuracion_sistema` (fila única id=1 con cotización del dólar). Convenciones: nombres `snake_case` en español, dinero en `Decimal` (USD `10,2`/`10,4`, ARS `15,2`), snapshots de nombre/precio en los detalles para que cambios de catálogo no alteren pedidos históricos.
+Modelos: `usuarios`, `productos`, `tratamientos`, `pedidos`, `detalles_pedido`, `detalles_pedido_tratamientos`, `pagos`, `reclamos`, `configuracion_sistema` (fila única id=1 con cotización del dólar). Convenciones: nombres `snake_case` en español, dinero en `Decimal` (USD `10,2`/`10,4`, ARS `15,2`), snapshots de nombre/precio en los detalles para que cambios de catálogo no alteren pedidos históricos.
 
 ## Al revisar o proponer cambios
 - **Compatibilidad hacia atrás**: columnas nuevas nullable o con default; nunca renombrar/borrar sin plan de migración de datos.

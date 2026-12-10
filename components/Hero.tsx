@@ -126,7 +126,7 @@ export default function Hero({ productos }: HeroProps) {
                             <span className="text-lg">📦</span>
                             <div>
                                 <p className="font-bold text-sm">Envíos a todo el país</p>
-                                <p className="text-[11px] text-white/70 font-medium">Costo calculado por código postal · A cargo del cliente</p>
+                                <p className="text-[11px] text-white/70 font-medium">Lo abonás al correo cuando recibís el pedido</p>
                             </div>
                         </div>
                     </div>

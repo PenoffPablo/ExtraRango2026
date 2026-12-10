@@ -46,7 +46,7 @@ ARS = (precio base USD + Σ tratamientos USD) × cotización
 ### 1.6 Envío
 - El cliente elige el correo: `ANDREANI`, `CORREO_ARGENTINO` u `OCA`.
 - El envío **lo cobra el correo en destino**: no suma al total del pedido y no lleva IVA ni descuento.
-- `POST /api/envios/cotizar` da una estimación informativa según `zonas_envio`, comparando el código postal (CP o CPA) de forma numérica.
+- La web **no calcula ni estima** el costo del envío: lo informa el correo y el cliente lo paga al recibir. (El antiguo cotizador por zonas, `POST /api/envios/cotizar` y la tabla `zonas_envio`, se eliminó el 2026-12-09.)
 
 ## 2. Validaciones Ópticas
 

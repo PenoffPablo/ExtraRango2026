@@ -88,14 +88,6 @@ Pagos parciales de un pedido, cargados por el admin (`/api/admin/pagos`).
 - `usuario_id`, `pedido_id`, `tipo` (`reclamos_tipo`, default `OTRO`), `descripcion` (Text), `estado` (`reclamos_estado`, default `ABIERTO`), `fecha_creacion` (default `now()`), `fecha_resolucion` (nullable), `respuesta_admin` (Text, nullable).
 - **Índices**: `idx_reclamos_usuario`, `idx_reclamos_pedido`, `idx_reclamos_estado_fecha` (`estado`, `fecha_creacion`).
 
-### `zonas_envio`
-Tarifas de envío por provincia y rango de código postal.
-
-- `provincia` (100), `cp_desde` / `cp_hasta` (VARCHAR 10; `/api/envios/cotizar` compara su parte numérica).
-- `costo_andreani`, `costo_correo` (Decimal 15,2); `dias_andreani`, `dias_correo` (Int, nullables).
-- `activo` (Boolean, default `true`), `fecha_creacion`.
-- **Índice**: `idx_zonas_cp` (`cp_desde`, `cp_hasta`).
-- Estimación informativa: el envío lo cobra el correo en destino y no se incluye en el total del pedido.
 
 ### `configuracion_sistema`
 Fila única (`id` = 1) que funciona como caché de la cotización del dólar.
@@ -185,13 +177,6 @@ erDiagram
         int pedido_id FK
         string tipo
         string estado
-    }
-    zonas_envio {
-        int id PK
-        string cp_desde
-        string cp_hasta
-        decimal costo_andreani
-        decimal costo_correo
     }
     configuracion_sistema {
         int id PK

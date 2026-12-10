@@ -74,5 +74,4 @@ export const LIMITES = {
     REGISTRO_POR_IP: { max: 5, ventanaMs: 60 * 60_000 },
     PEDIDOS_POR_USUARIO: { max: 10, ventanaMs: 60 * 60_000 },
     RECLAMOS_POR_USUARIO: { max: 5, ventanaMs: 60 * 60_000 },
-    COTIZAR_ENVIO_POR_IP: { max: 30, ventanaMs: 60_000 },
 } as const;

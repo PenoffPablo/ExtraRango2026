@@ -57,7 +57,7 @@ app/
     pedidos/               # creación de pedido (núcleo de negocio) + pedidos/cotizar (vista previa)
     usuario/{perfil,pedidos,pedidos/[id]/cancelar,pedidos/[id]/comprobante}
     admin/{pedidos,pedidos/[id],productos,pagos,reclamos}
-    dolar/ envios/cotizar/ tratamientos/ reclamos/
+    dolar/ tratamientos/ reclamos/
 components/                # UI cliente (RecetaModal, Cart, CheckoutConfirmModal, Header, Hero...)
   __tests__/               # tests Vitest
 lib/
@@ -98,7 +98,7 @@ e2e/                       # Playwright
    - Campo visual (mm) solo en Baja Visión: lenticular 20–24, sajonia 24–26.
 6. **Tratamientos** (`validarSeleccionTratamientos`, aplicada en servidor): existentes, activos, sin duplicados, compatibles (Antiparras solo Poly de laboratorio; sin AR si el cristal ya trae AR; sin Blue Cut si ya es Blue; sin color/polarizado en solares) y **uno por categoría**. Sport Design = "A CONSULTAR" (nunca suma precio).
 7. **Fiscal/pagos** (`lib/cuentas-bancarias.ts`): el cliente elige libremente Factura A o Remito; IVA 21% solo en `FACTURA_A`; descuento anticipado 10% si dentro de 24 h (inclusive) pagó ≥ 90% (−$1) sin llegar al 100%; pagos en transacción.
-8. **Envío:** lo cobra el correo en destino; no forma parte del total.
+8. **Envío:** lo cobra el correo en destino; no forma parte del total y la web no lo calcula (no hay cotizador).
 9. **Fabricación a pedido:** no hay stock (se eliminó `stock_actual`).
 10. **Estados** (`lib/estados-pedido.ts`): solo transiciones válidas; el cliente cancela solo `PENDIENTE` sin pagos.
 11. **Idempotencia:** `idempotency_key` único; si la clave es de otro usuario, 409.
@@ -119,15 +119,15 @@ e2e/                       # Playwright
 ## Testing
 
 - Tests unitarios y de API/UI en `components/__tests__/` (Vitest). E2E en `e2e/` (Playwright).
-- Archivos de test: `SecurityAndBusinessRules.test.ts` (motor óptico y reglas fiscales), `PedidosRoute.test.ts` (`/api/pedidos`), `PagosRoute.test.ts` (`/api/admin/pagos`), `RutasSeguridad.test.ts` y `RevisionSeguridad.test.ts` (estados, cancelación, comprobante, perfil, login, productos, envíos, vista previa, JWT), `GetDollar.test.ts` (cotización), `AdminProductosRoute.test.ts`, `RecetaModal.test.tsx` (UI de configuración), `Cart.test.tsx` y `CheckoutFlow.test.tsx`.
-- Verificación: `npx vitest run` (una pasada). Estado de la última pasada registrada (2026-11-27): 211 pasan, 0 `it.fails`, 0 `it.todo`. Lint y `tsc` sin errores ni warnings.
+- Archivos de test: `SecurityAndBusinessRules.test.ts` (motor óptico y reglas fiscales), `PedidosRoute.test.ts` (`/api/pedidos`), `PagosRoute.test.ts` (`/api/admin/pagos`), `RutasSeguridad.test.ts` y `RevisionSeguridad.test.ts` (estados, cancelación, comprobante, perfil, login, productos, vista previa, JWT), `GetDollar.test.ts` (cotización), `AdminProductosRoute.test.ts`, `RecetaModal.test.tsx` (UI de configuración), `Cart.test.tsx` y `CheckoutFlow.test.tsx`.
+- Verificación: `npx vitest run` (una pasada). Estado de la última pasada registrada (2026-12-09): 209 pasan, 0 `it.fails`, 0 `it.todo`. Lint y `tsc` sin errores ni warnings.
 - **Bugs conocidos**: se registran con `it.fails(...)` y el comentario `// BUG conocido: ver auditoría`. Al corregir el bug, el `it.fails` se convierte en un `it` normal en el mismo cambio.
 - Toda regla de negocio nueva o bug corregido **requiere test**. Para precios, comparar valores numéricos (`Number(...)`), no texto con formato local.
 - E2E en `e2e/checkout.spec.ts` (registro → configuración → carrito → pedido).
 
 ## Deuda técnica conocida
 
-- La BD de producción se sincronizó con `db push` el 2026-11-28, pero no hay historial en `prisma/migrations` (ver "Migración aplicada" en `docs/AUDITORIA_2026-11.md`). La tabla `zonas_envio` quedó vacía: falta cargar las zonas.
+- La BD de producción se sincronizó con `db push` el 2026-11-28, pero no hay historial en `prisma/migrations` (ver "Migración aplicada" en `docs/AUDITORIA_2026-11.md`). Despliegue: app Node.js en Hostinger (`extrarango.com`, build con Webpack), con la BD asignada al mismo sitio y `DATABASE_URL` apuntando a `127.0.0.1`.
 - Hallazgos aún abiertos de la auditoría de noviembre 2026 (M9, B3, B9, B11): ver `docs/AUDITORIA_2026-11.md`.
 - El rate limiting es en memoria (por instancia); con varias instancias migrar a Redis/Upstash.
 - `RecetaModal.tsx` (~680 líneas) todavía es candidato a dividirse.

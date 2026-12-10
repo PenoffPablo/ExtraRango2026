@@ -69,7 +69,7 @@ Las rutas están en `app/api/**/route.ts`:
 - `pedidos` y `pedidos/cotizar`
 - `usuario/*` (perfil, pedidos, cancelación, comprobante)
 - `admin/*` (pedidos, productos, pagos, reclamos)
-- `dolar`, `envios/cotizar` (informativo), `tratamientos` y `reclamos`
+- `dolar`, `tratamientos` y `reclamos`
 
 ## Estructura de Directorios
 

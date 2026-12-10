@@ -231,20 +231,3 @@ model pagos {
   @@index([pedido_id], map: "idx_pagos_pedido")
   @@index([pedido_id, fecha_pago], map: "idx_pagos_pedido_fecha")
 }
-
-// ═══════════════════════════════════════════════════════════
-
-model zonas_envio {
-  id             Int      @id @default(autoincrement())
-  provincia      String   @db.VarChar(100)
-  cp_desde       String   @db.VarChar(10)
-  cp_hasta       String   @db.VarChar(10)
-  costo_andreani Decimal  @db.Decimal(15, 2)
-  dias_andreani  Int?
-  costo_correo   Decimal  @db.Decimal(15, 2)
-  dias_correo    Int?
-  activo         Boolean  @default(true)
-  fecha_creacion DateTime @default(now()) @db.DateTime(0)
-
-  @@index([cp_desde, cp_hasta], map: "idx_zonas_cp")
-}

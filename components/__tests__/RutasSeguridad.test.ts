@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
     usuarios: { findUnique: vi.fn(), update: vi.fn() },
     productos: { findMany: vi.fn(), create: vi.fn() },
     tratamientos: { findMany: vi.fn() },
-    zonas: { findMany: vi.fn() },
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -28,7 +27,6 @@ vi.mock("@/lib/db", () => ({
         usuarios: mocks.usuarios,
         productos: mocks.productos,
         tratamientos: mocks.tratamientos,
-        zonas_envio: { findMany: mocks.zonas.findMany },
     },
 }));
 
@@ -239,23 +237,6 @@ describe("POST /api/admin/productos - rangos obligatorios", () => {
         const { POST } = await import("@/app/api/admin/productos/route");
         const res = await POST(json("http://x", { nombre: "Cristal", precio_base_usd: 10, esfera_desde: 4, esfera_hasta: -4, cilindro_hasta: -2 }));
         expect(res.status).toBe(400);
-    });
-});
-
-describe("POST /api/envios/cotizar - comparación numérica de CP", () => {
-    it("no confunde 1000 con el rango 10000-10999 (comparación de texto)", async () => {
-        const { POST } = await import("@/app/api/envios/cotizar/route");
-        mocks.zonas.findMany.mockResolvedValue([
-            { provincia: "Lejana", cp_desde: "10000", cp_hasta: "10999", costo_andreani: 1, dias_andreani: 1, costo_correo: 1, dias_correo: 1 },
-            { provincia: "CABA", cp_desde: "1000", cp_hasta: "1499", costo_andreani: 2, dias_andreani: 1, costo_correo: 2, dias_correo: 1 },
-        ]);
-        const body = await (await POST(json("http://x", { codigo_postal: "C1000ABC" }))).json();
-        expect(body.provincia).toBe("CABA");
-    });
-
-    it("rechaza (400) códigos postales mal formados", async () => {
-        const { POST } = await import("@/app/api/envios/cotizar/route");
-        expect((await POST(json("http://x", { codigo_postal: "abc" }))).status).toBe(400);
     });
 });
 
