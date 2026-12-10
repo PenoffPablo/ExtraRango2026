@@ -37,6 +37,13 @@ export interface DetallePedidoApi {
     detalles_pedido_tratamientos?: TratamientoDetalleApi[];
 }
 
+/** Nombres de los tratamientos de un renglón del pedido, para mostrarlos (admin, remito, perfil). */
+export function nombresTratamientos(detalle: Pick<DetallePedidoApi, "detalles_pedido_tratamientos">): string[] {
+    return (detalle.detalles_pedido_tratamientos ?? [])
+        .map((t) => t.tratamientos?.nombre)
+        .filter((n): n is string => Boolean(n));
+}
+
 export interface UsuarioPedidoApi {
     id?: number;
     nombre: string;

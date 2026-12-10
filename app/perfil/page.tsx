@@ -9,7 +9,7 @@ import {
 } from "@/lib/cuentas-bancarias";
 import { guardarUsuarioLocal, leerUsuarioLocal, useUsuarioLocal } from "@/lib/carrito";
 import { etiquetaEstado } from "@/lib/estados-pedido";
-import { formatoPesos, mensajeError, type PedidoApi } from "@/lib/tipos-api";
+import { formatoPesos, mensajeError, nombresTratamientos, type PedidoApi } from "@/lib/tipos-api";
 
 function datosFormulario() {
     const u = leerUsuarioLocal();
@@ -432,6 +432,9 @@ export default function PerfilPage() {
                                                                     ESF: {detalle.esfera != null ? Number(detalle.esfera).toFixed(2) : "-"} <span className="text-gray-300 font-normal mx-0.5">|</span> CIL: {detalle.cilindro != null ? Number(detalle.cilindro).toFixed(2) : "-"}
                                                                 </span>
                                                             )}
+                                                            {nombresTratamientos(detalle).map((nombre) => (
+                                                                <span key={nombre} className="text-[9px] text-emerald-700 font-bold uppercase bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100">{nombre}</span>
+                                                            ))}
                                                             {detalle.adicion != null && (
                                                                 <span className="text-[9px] text-amber-700 font-bold uppercase bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
                                                                     ADD: +{Number(detalle.adicion).toFixed(2)}

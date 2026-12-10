@@ -16,7 +16,12 @@ export async function GET() {
         const pedidos = await db.pedidos.findMany({
             include: {
                 usuarios: { select: { nombre: true, apellido: true, email: true, telefono: true } },
-                detalles_pedido: { include: { productos: { select: { nombre: true, codigo_sku: true } } } },
+                detalles_pedido: {
+                    include: {
+                        productos: { select: { nombre: true, codigo_sku: true } },
+                        detalles_pedido_tratamientos: { include: { tratamientos: { select: { id: true, codigo: true, nombre: true, categoria: true } } } },
+                    },
+                },
             },
             orderBy: { fecha_pedido: "desc" },
             take: LIMITE_LISTADO,

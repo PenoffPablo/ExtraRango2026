@@ -14,7 +14,12 @@ export async function GET() {
             where: { usuario_id: usuario.id },
             omit: { notas_admin: true, idempotency_key: true },
             include: {
-                detalles_pedido: { include: { productos: { select: { nombre: true } } } },
+                detalles_pedido: {
+                    include: {
+                        productos: { select: { nombre: true } },
+                        detalles_pedido_tratamientos: { include: { tratamientos: { select: { id: true, codigo: true, nombre: true, categoria: true } } } },
+                    },
+                },
             },
             orderBy: { fecha_pedido: "desc" },
             take: 200,

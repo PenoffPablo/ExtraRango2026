@@ -37,7 +37,7 @@ ExtraRango tiene dos tipos de pruebas automatizadas:
 
 Los tests de API mockean las dependencias con `vi.mock` (`@/lib/db`, `@/lib/auth`, `@/lib/getDollar`), así que no necesitan una BD real.
 
-Estado de la última pasada registrada (2026-12-09): **209 pasan, 0 `it.fails`, 0 `it.todo`**. Confirmar con `npx vitest run`.
+Estado de la última pasada registrada (2026-12-09): **212 pasan, 0 `it.fails`, 0 `it.todo`**. Confirmar con `npx vitest run`.
 
 Los tests que usan el limitador de frecuencia llaman a `_reiniciarTodo()` de `lib/rate-limit.ts` en `beforeEach`.
 

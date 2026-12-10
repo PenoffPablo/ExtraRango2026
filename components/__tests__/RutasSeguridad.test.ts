@@ -293,3 +293,36 @@ describe("lib/jwt - secreto obligatorio fuera de desarrollo", () => {
         expect(await verificarFirmaToken(token)).toBeNull();
     });
 });
+
+describe("Listados de pedidos - tratamientos de cada renglón", () => {
+    const incluyeTratamientos = (args: { include?: { detalles_pedido?: { include?: Record<string, unknown> } } }) =>
+        args.include?.detalles_pedido?.include?.detalles_pedido_tratamientos;
+
+    it("GET /api/admin/pedidos incluye los tratamientos (el modal de gestión los muestra)", async () => {
+        mocks.pedidos.findMany.mockResolvedValue([]);
+        const { GET } = await import("@/app/api/admin/pedidos/route");
+        const res = await GET();
+        expect(res.status).toBe(200);
+        expect(incluyeTratamientos(mocks.pedidos.findMany.mock.calls[0][0])).toBeTruthy();
+    });
+
+    it("GET /api/usuario/pedidos incluye los tratamientos y solo pide los pedidos del usuario", async () => {
+        mocks.pedidos.findMany.mockResolvedValue([]);
+        const { GET } = await import("@/app/api/usuario/pedidos/route");
+        const res = await GET();
+        expect(res.status).toBe(200);
+        const args = mocks.pedidos.findMany.mock.calls[0][0];
+        expect(args.where).toEqual({ usuario_id: 7 });
+        expect(incluyeTratamientos(args)).toBeTruthy();
+    });
+
+    it("nombresTratamientos devuelve los nombres e ignora renglones sin tratamiento", async () => {
+        const { nombresTratamientos } = await import("@/lib/tipos-api");
+        expect(nombresTratamientos({ detalles_pedido_tratamientos: [
+            { tratamientos: { id: 1, codigo: "AR", nombre: "Antirreflex Clariflex" } },
+            { tratamientos: null },
+            { tratamientos: { id: 2, codigo: "UVX", nombre: "UVX" } },
+        ] })).toEqual(["Antirreflex Clariflex", "UVX"]);
+        expect(nombresTratamientos({})).toEqual([]);
+    });
+});

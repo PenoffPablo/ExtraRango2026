@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Package, Search, Eye, X, User, Calendar, PlusCircle, Ban, CheckCircle, DollarSign, Wallet, Plus, Receipt, Truck, Play } from "lucide-react";
 import { extraerComprobante } from "@/lib/cuentas-bancarias";
 import { esEstadoPedido, etiquetaEstado, TRANSICIONES_PEDIDO, type EstadoPedido } from "@/lib/estados-pedido";
-import { formatoPesos, mensajeError, type PagoApi, type PedidoApi, type ResumenPagoApi } from "@/lib/tipos-api";
+import { formatoPesos, mensajeError, nombresTratamientos, type PagoApi, type PedidoApi, type ResumenPagoApi } from "@/lib/tipos-api";
 import Link from "next/link";
 
 /** Botón de acción para cada estado al que se puede avanzar. */
@@ -267,6 +267,14 @@ export default function GestorPedidos() {
                                                 </div>
                                             </div>
                                         </div>
+                                        {nombresTratamientos(detalle).length > 0 && (
+                                            <div className="flex flex-wrap gap-1.5 mt-2">
+                                                <span className="text-[9px] md:text-[10px] font-bold text-gray-400 uppercase tracking-wider self-center">Tratamientos:</span>
+                                                {nombresTratamientos(detalle).map((nombre) => (
+                                                    <span key={nombre} className="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded text-[9px] md:text-[10px] font-bold border border-emerald-100 uppercase">{nombre}</span>
+                                                ))}
+                                            </div>
+                                        )}
                                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mt-2 border-t border-gray-100/50 pt-2">
                                             <div className="text-[10px] font-bold text-gray-400 uppercase">
                                                 Cantidad: {detalle.cantidad}

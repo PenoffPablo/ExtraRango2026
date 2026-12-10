@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Printer } from "lucide-react";
-import type { PedidoApi } from "@/lib/tipos-api";
+import { nombresTratamientos, type PedidoApi } from "@/lib/tipos-api";
 
 export default function RemitoPage() {
     const params = useParams();
@@ -204,6 +204,7 @@ export default function RemitoPage() {
                                 <td>
                                     <span className="font-bold">{item.nombre_snapshot || item.productos?.nombre || "Producto Personalizado"}</span>
                                     {item.productos?.codigo_sku && <div className="text-[10px] text-gray-500 mt-1">Ref: {item.productos.codigo_sku}</div>}
+                                    {nombresTratamientos(item).length > 0 && <div className="text-[10px] text-gray-700 mt-1">Tratamientos: {nombresTratamientos(item).join(" + ")}</div>}
                                 </td>
                                 <td className="text-center text-[10px] py-2">
                                     <div className="font-bold mb-1">{item.ojo === "AMBOS" ? "PAR" : `UNIDAD (${item.ojo})`}</div>
